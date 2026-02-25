@@ -1,0 +1,93 @@
+# ==============================================================
+# .gitignore – electricity-forecast project
+# ==============================================================
+
+# ── Python ─────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+.Python
+
+# ── Virtual environments ────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+.env.local
+
+# ── Secrets / environment files ─────────────────────────────────
+# .env.example IS committed (it has no real secrets).
+.env
+*.env
+!.env.example
+
+# ── Build / distribution ────────────────────────────────────────
+dist/
+build/
+*.egg-info/
+*.egg
+MANIFEST
+.eggs/
+
+# ── Testing & coverage ──────────────────────────────────────────
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# ── Type checking ───────────────────────────────────────────────
+.mypy_cache/
+.dmypy.json
+
+# ── Linting ─────────────────────────────────────────────────────
+.ruff_cache/
+
+# ── Jupyter Notebooks ───────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── IDE / Editor ────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*.suo
+*.user
+*.sublime-project
+*.sublime-workspace
+
+# ── OS artefacts ────────────────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ── Generated outputs (plots, CSVs) ─────────────────────────────
+# Keep the outputs/ directory itself (tracked via outputs/.gitkeep)
+# but ignore everything inside it.
+outputs/*
+!outputs/.gitkeep
+
+# ── Legacy root-level plots (before restructuring) ──────────────
+*.png
+*.jpg
+*.jpeg
+
+# ── Data exports ─────────────────────────────────────────────────
+*.csv
+*.xlsx
+*.parquet
+*.feather
+
+# ── Logs ─────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Streamlit cache ──────────────────────────────────────────────
+.streamlit/
