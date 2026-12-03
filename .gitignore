@@ -91,3 +91,17 @@ logs/
 
 # ── Streamlit cache ──────────────────────────────────────────────
 .streamlit/
+
+# ── Cached market data (regenerate with scripts/fetch_history.py) ──
+data/*.parquet
+data/raw/
+
+# ── Findings shown in README.md (small, committed on purpose) ───
+!outputs/zone_monthly_prices.png
+!outputs/reservoir_vs_price_NO2.png
+!outputs/backtest_NO2_monthly_mae.png
+!outputs/zone_annual_summary.csv
+!outputs/backtest_NO2_summary.csv
+!outputs/temperature_by_season_NO1.png
+!outputs/temperature_sensitivity_zones.png
+!outputs/temperature_sensitivity.csv
