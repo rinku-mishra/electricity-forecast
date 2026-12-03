@@ -1,256 +1,138 @@
 """
 scripts/compare_models.py
 ==========================
-CLI script: back-test Moving Average vs. Linear Regression on a
-held-out period of ENTSO-E day-ahead price data.
+Rolling day-ahead backtest of the forecast models against naive baselines.
 
-The script:
-1. Fetches *N* days of hourly prices.
-2. Splits: train = all but last *H* hours; test = last *H* hours.
-3. Runs both models from the train set.
-4. Aligns predictions to the test timestamps.
-5. Reports MSE, RMSE, and MAE to stdout.
-6. Saves a comparison PNG to ``outputs/``.
+Replaces the earlier single 48-hour holdout, whose error was one sample
+and mostly noise.  For every delivery day in the test window the forecast
+is issued at noon the day before, using only prices known at that time;
+models are refitted every day (see ``electricity_forecast.backtest``).
+
+Models compared
+---------------
+* Same hour yesterday / same hour last week (naive baselines)
+* Moving average (``ElectricityForecaster``)
+* Linear regression (``LinearRegressionForecaster``, 56-day window)
+* Linear regression + reservoir (``--with-reservoir``; needs the NVE cache)
+* Linear regression + temperature (``--with-temperature``; needs the
+  temperature cache from fetch_fundamentals), in two forms:
+  - the last observed daily temperature (D-2), which is all a forecaster has
+    without a weather forecast;
+  - heating degrees of the delivery day itself, standing in for a perfect
+    day-ahead weather forecast (an upper bound, labelled as such).
+
+Outputs (in ``outputs/``)
+-------------------------
+* ``backtest_<ZONE>_hourly.csv``   – every forecast and actual
+* ``backtest_<ZONE>_summary.csv``  – MAE, RMSE, spike-hour MAE, skill, worst month
+* ``backtest_<ZONE>_monthly.csv``  – MAE by month
+* ``backtest_<ZONE>_monthly_mae.png`` – model-versus-baseline chart
 
 Usage
 -----
-    # Defaults: France, 21 days, 48-hour holdout
-    python scripts/compare_models.py
-
-    # Custom
-    python scripts/compare_models.py --country DE --days 30 --hours 72
-
-Requirements
-------------
-ENTSOE_API_TOKEN must be set in the environment or in a ``.env`` file.
+    python scripts/fetch_history.py --zones NO_2        # once
+    python scripts/compare_models.py                    # NO_2, last 12 full months
+    python scripts/compare_models.py --zone NO_1 --start 2025-01-01 --end 2026-01-01
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
-import os
 import sys
-from datetime import timedelta
+import time
 from pathlib import Path
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-from dotenv import load_dotenv
-from sklearn.metrics import mean_absolute_error, mean_squared_error
+import pandas as pd  # noqa: E402
 
-load_dotenv()
-
-from electricity_forecast.config import DEFAULT_COUNTRY, DEFAULT_TIMEZONE
-from electricity_forecast.data import EntsoeDataExplorer
-from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
-
-# ── Logging ──────────────────────────────────────────────────────────────────
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-8s  %(message)s",
-    datefmt="%H:%M:%S",
+from electricity_forecast.backtest import (  # noqa: E402
+    MODEL_LABELS,
+    default_models,
+    interval_coverage,
+    linear_regression_model,
+    monthly_mae,
+    rolling_backtest,
+    seasonal_mae,
+    summarise,
 )
-logger = logging.getLogger(__name__)
+from electricity_forecast.charts import backtest_monthly_mae  # noqa: E402
+from electricity_forecast.config import NORWAY_TIMEZONE  # noqa: E402
+from electricity_forecast.data.history import load_prices  # noqa: E402
 
 OUTPUT_DIR = _PROJECT_ROOT / "outputs"
 
 
-def _evaluate(actual: pd.Series, pred: pd.Series) -> dict | None:
-    """Return MSE, RMSE, MAE for aligned *actual* / *pred* pairs."""
-    common = actual.index.intersection(pred.index)
-    if len(common) == 0:
-        return None
-    a = actual.reindex(common).dropna()
-    p = pred.reindex(common).dropna()
-    common = a.index.intersection(p.index)
-    a, p = a.reindex(common), p.reindex(common)
-    if len(a) == 0:
-        return None
-    mse = float(mean_squared_error(a, p))
-    return {
-        "MSE": mse,
-        "RMSE": float(np.sqrt(mse)),
-        "MAE": float(mean_absolute_error(a, p)),
-        "n": int(len(a)),
-    }
+def _default_window() -> tuple[str, str]:
+    """Last 12 complete calendar months."""
+    end = pd.Timestamp.now(tz=NORWAY_TIMEZONE).normalize().replace(day=1)
+    start = end - pd.DateOffset(months=12)
+    return f"{start:%Y-%m-%d}", f"{end:%Y-%m-%d}"
 
 
-def run_comparison(
-    country: str,
-    days_back: int,
-    forecast_hours: int,
-) -> tuple[dict | None, Path | None]:
-    """
-    Fetch data, run both models, compute metrics, and save a comparison plot.
+def main() -> int:
+    d_start, d_end = _default_window()
+    p = argparse.ArgumentParser(description="Rolling day-ahead backtest vs naive baselines.")
+    p.add_argument("--zone", default="NO_2")
+    p.add_argument("--start", default=d_start, help=f"First delivery day (default {d_start})")
+    p.add_argument("--end", default=d_end, help=f"Exclusive end day (default {d_end})")
+    p.add_argument("--train-days", type=int, default=56, help="LR training window (default 56)")
+    p.add_argument("--with-reservoir", action="store_true", help="Add LR + NVE reservoir model")
+    p.add_argument("--with-temperature", action="store_true",
+                   help="Add LR + observed temperature and LR + day-D temperature (perfect forecast)")
+    args = p.parse_args()
+    logging.basicConfig(level=logging.WARNING)
+    zone = args.zone.upper()
 
-    Parameters
-    ----------
-    country : str
-        Two-letter country code.
-    days_back : int
-        Days of total history to fetch (train + holdout).
-    forecast_hours : int
-        Hours in the holdout test set.
+    prices = load_prices(zone)
+    models = default_models()
+    models["linear_regression"] = linear_regression_model(args.train_days)
+    if args.with_reservoir:
+        from electricity_forecast.data.nve import reservoir_feature
+        models["linear_regression_reservoir"] = linear_regression_model(
+            args.train_days, exog=reservoir_feature(zone))
+    if args.with_temperature:
+        from electricity_forecast.data.frost import heating_degrees_day_ahead, temperature_feature
+        models["linear_regression_temperature"] = linear_regression_model(
+            args.train_days, exog=temperature_feature(zone))
+        models["linear_regression_temp_forecast"] = linear_regression_model(
+            args.train_days, exog=heating_degrees_day_ahead(zone))
 
-    Returns
-    -------
-    (metrics, plot_path) or (None, None) on failure.
-    """
-    token = os.getenv("ENTSOE_API_TOKEN")
-    if not token:
-        logger.error("ENTSOE_API_TOKEN is not set.")
-        return None, None
+    t0 = time.time()
+    results = rolling_backtest(prices, args.start, args.end, models)
+    elapsed = time.time() - t0
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    tag = zone.replace("_", "")
+    summary = summarise(results)
+    monthly = monthly_mae(results)
+    coverage = interval_coverage(results, "linear_regression", level=0.90)
+    results.to_csv(OUTPUT_DIR / f"backtest_{tag}_hourly.csv")
+    summary.to_csv(OUTPUT_DIR / f"backtest_{tag}_summary.csv")
+    monthly.to_csv(OUTPUT_DIR / f"backtest_{tag}_monthly.csv")
+    chart = OUTPUT_DIR / f"backtest_{tag}_monthly_mae.png"
+    # Keep the chart readable: baselines, the plain regression and the reservoir variant.
+    charted = [m for m in ("naive_daily", "naive_weekly", "moving_average", "linear_regression",
+                           "linear_regression_reservoir") if m in monthly.columns]
+    backtest_monthly_mae(monthly, chart, zone, models=charted)
 
-    # ── Fetch ─────────────────────────────────────────────────────────────────
-    logger.info("Fetching %d days of %s day-ahead prices…", days_back, country)
-    explorer = EntsoeDataExplorer(api_token=token)
-    end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
-    start = end - timedelta(days=days_back)
-    info = explorer.fetch_day_ahead_prices(country, start=start, end=end, include_raw=True)
-
-    if not info.success or info.raw is None:
-        logger.error("Failed to fetch data: %s", info.error)
-        return None, None
-
-    raw = info.raw
-    series = raw if isinstance(raw, pd.Series) else raw.iloc[:, 0]
-    series = pd.to_numeric(series, errors="coerce").dropna()
-
-    if len(series) < forecast_hours + 168:
-        logger.error(
-            "Not enough data: %d points (need >= %d).",
-            len(series), forecast_hours + 168,
-        )
-        return None, None
-
-    # Ensure tz
-    if series.index.tz is None:
-        series.index = series.index.tz_localize(DEFAULT_TIMEZONE, ambiguous="infer")
-
-    # ── Split ─────────────────────────────────────────────────────────────────
-    train = series.iloc[:-forecast_hours]
-    actual = series.iloc[-forecast_hours:]
-    actual_index = actual.index
-    logger.info("Train: %d pts | Test: %d pts", len(train), len(actual))
-
-    # ── Moving Average ─────────────────────────────────────────────────────────
-    pred_ma: pd.Series | None = None
-    try:
-        ef = ElectricityForecaster(api_token=token)
-        fc_ma = ef.simple_forecast(train, periods=forecast_hours, method="moving_average")
-        if fc_ma is not None:
-            arr = np.asarray(fc_ma["forecast"].iloc[:len(actual_index)])
-            pred_ma = pd.Series(arr, index=actual_index)
-    except Exception as exc:
-        logger.warning("Moving Average error: %s", exc)
-
-    # ── Linear Regression ──────────────────────────────────────────────────────
-    pred_lr: pd.Series | None = None
-    try:
-        lr = LinearRegressionForecaster(lag_hours=(24, 168))
-        lr.fit(train)
-        fc_lr = lr.forecast_df(forecast_hours)
-        arr_lr = np.asarray(fc_lr["forecast"].iloc[:len(actual_index)])
-        pred_lr = pd.Series(arr_lr, index=actual_index)
-    except Exception as exc:
-        logger.warning("Linear Regression error: %s", exc)
-
-    # ── Metrics ────────────────────────────────────────────────────────────────
-    metrics: dict = {
-        "actual_mean": float(actual.mean()),
-        "actual_std": float(actual.std()),
-        "n": len(actual),
-        "moving_average": _evaluate(actual, pred_ma) if pred_ma is not None else None,
-        "linear_regression": _evaluate(actual, pred_lr) if pred_lr is not None else None,
-    }
-
-    # ── Plot ───────────────────────────────────────────────────────────────────
-    fig, ax = plt.subplots(figsize=(14, 6))
-    ax.plot(actual.index, actual.values, label="Actual",
-            color="#1a1a1a", linewidth=2, alpha=0.9)
-    if pred_ma is not None:
-        ax.plot(pred_ma.index, pred_ma.values, label="Moving Average",
-                color="#2E86AB", linewidth=1.5, linestyle="--")
-    if pred_lr is not None:
-        ax.plot(pred_lr.index, pred_lr.values, label="Linear Regression",
-                color="#A23B72", linewidth=1.5, linestyle="-.")
-    ax.set_xlabel("Time", fontsize=11)
-    ax.set_ylabel("Price (€/MWh)", fontsize=11)
-    ax.set_title(
-        f"{country} Day-Ahead Prices: Actual vs. Forecasts (holdout {forecast_hours} h)",
-        fontsize=12, fontweight="bold",
-    )
-    ax.legend(loc="best", fontsize=9)
-    ax.grid(True, alpha=0.3)
-    plt.tight_layout()
-    plot_path = OUTPUT_DIR / f"{country}_forecast_comparison.png"
-    fig.savefig(plot_path, dpi=150, bbox_inches="tight")
-    plt.close(fig)
-    logger.info("✓ Plot saved: %s", plot_path)
-
-    return metrics, plot_path
-
-
-def _print_metrics(metrics: dict, country: str, holdout: int) -> None:
-    """Pretty-print the metrics table to stdout."""
-    sep = "=" * 62
-    print(f"\n{sep}")
-    print("EVALUATION RESULTS (holdout test set)")
-    print(sep)
-    print(f"Country : {country}  |  Holdout: {holdout} h  |  n = {metrics['n']}")
-    print(f"Actual  — mean: {metrics['actual_mean']:.2f} €/MWh, "
-          f"std: {metrics['actual_std']:.2f}")
-    print("-" * 62)
-    for label, key in [
-        ("Moving Average", "moving_average"),
-        ("Linear Regression", "linear_regression"),
-    ]:
-        m = metrics.get(key)
-        if m is None:
-            print(f"{label:25s}: (no forecast generated)")
-            continue
-        print(f"{label:25s}: RMSE={m['RMSE']:.2f}  MAE={m['MAE']:.2f}  MSE={m['MSE']:.2f}")
-    print(sep + "\n")
-
-
-def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        prog="python scripts/compare_models.py",
-        description="Back-test Moving Average vs. Linear Regression on ENTSO-E prices.",
-    )
-    parser.add_argument("--country", "-c", default=DEFAULT_COUNTRY,
-                        help=f"Two-letter country code (default: {DEFAULT_COUNTRY})")
-    parser.add_argument("--days", type=int, default=21,
-                        help="Days of history to fetch (default: 21)")
-    parser.add_argument("--hours", type=int, default=48,
-                        help="Holdout window in hours (default: 48)")
-    return parser.parse_args()
+    days = results["delivery_day"].nunique()
+    print(f"\n{zone}: {days} delivery days ({results['delivery_day'].min()} → "
+          f"{results['delivery_day'].max()}), {len(results)} hours, {elapsed:.0f}s")
+    print(f"Spike hours: actual ≥ {summary.attrs['spike_threshold']:.1f} EUR/MWh (top 5%)\n")
+    shown = summary.rename(index=MODEL_LABELS)
+    print(shown.to_string(float_format=lambda v: f"{v:8.2f}"))
+    print("\nMAE by month (EUR/MWh):")
+    print(monthly.rename(columns=MODEL_LABELS).to_string(float_format=lambda v: f"{v:7.1f}"))
+    print("\nMAE by season (EUR/MWh):")
+    print(seasonal_mae(results).rename(columns=MODEL_LABELS).T.to_string(float_format=lambda v: f"{v:7.1f}"))
+    print(f"\nLinear regression 90% interval, {coverage.attrs['n_hours']} hours evaluated:")
+    print(coverage.to_string(float_format=lambda v: f"{v:6.3f}"))
+    print(f"\nSaved: {chart.relative_to(_PROJECT_ROOT)} and CSVs in outputs/")
+    return 0
 
 
 if __name__ == "__main__":
-    args = _parse_args()
-    if not os.getenv("ENTSOE_API_TOKEN"):
-        print("Error: ENTSOE_API_TOKEN is not set.")
-        sys.exit(1)
-
-    metrics, plot_path = run_comparison(
-        country=args.country.upper(),
-        days_back=args.days,
-        forecast_hours=args.hours,
-    )
-    if metrics is None:
-        sys.exit(1)
-
-    _print_metrics(metrics, args.country.upper(), args.hours)
-    if plot_path:
-        print(f"Comparison plot: {plot_path}")
+    sys.exit(main())

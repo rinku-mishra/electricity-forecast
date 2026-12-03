@@ -13,7 +13,7 @@ The sidebar auto-populates the pages defined in ``app/pages/``:
 
     01 Data Explorer    – fetch & inspect day-ahead prices
     02 LR Forecast      – linear-regression forecast with feature engineering
-    03 Model Comparison – back-test Moving Average vs. Linear Regression
+    03 Model Comparison – rolling day-ahead backtest vs naive baselines
 """
 
 from __future__ import annotations
@@ -160,13 +160,13 @@ with col3:
         """
 <div class="feature-card">
   <h3>⚖️ Model Comparison</h3>
-  <p>Back-test <strong>Moving Average</strong> vs <strong>Linear Regression</strong>
-  on a held-out period.  Compare RMSE, MAE and visualise predictions
-  against actuals.</p>
+  <p>Rolling day-ahead backtest: each day forecast at noon the day before,
+  models refitted daily, compared with <strong>same hour yesterday</strong>
+  and <strong>same hour last week</strong>.</p>
   <ul>
-    <li>Configurable holdout window</li>
-    <li>Side-by-side metric table</li>
-    <li>Downloadable comparison chart</li>
+    <li>MAE, RMSE, spike-hour error and skill</li>
+    <li>Daily error chart per model</li>
+    <li>Downloadable hourly results</li>
   </ul>
 </div>
 """,

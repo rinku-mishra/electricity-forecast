@@ -1,17 +1,15 @@
 """
 app/pages/03_Model_Comparison.py – Model Comparison Page
 =========================================================
-Streamlit page: back-test Moving Average vs. Linear Regression on a
-held-out window of ENTSO-E day-ahead price data, reporting MSE, RMSE,
-and MAE side-by-side.
+Streamlit page: rolling day-ahead backtest of Moving Average and Linear
+Regression against naive baselines on ENTSO-E day-ahead prices.
 
 Methodology
 -----------
-1. Fetch *N* days of hourly prices.
-2. Split: train = all but last *H* hours; test = last *H* hours.
-3. Both models forecast *H* hours from the train set end.
-4. Predictions are aligned to the test timestamps.
-5. Error metrics are computed on the common index.
+Rolling day-ahead backtest (``electricity_forecast.backtest``): for each
+delivery day the forecast is issued at noon the day before using only prices
+known then; models are refitted daily and compared with the naive
+"same hour yesterday" and "same hour last week" baselines.
 
 Performance
 -----------
@@ -30,7 +28,6 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
@@ -45,7 +42,13 @@ from electricity_forecast.config import (
     SUPPORTED_COUNTRIES,
 )
 from electricity_forecast.data import EntsoeDataExplorer
-from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
+from electricity_forecast.backtest import (
+    MODEL_LABELS,
+    default_models,
+    model_columns,
+    rolling_backtest,
+    summarise,
+)
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -108,38 +111,18 @@ def _fetch_series(country: str, start_str: str, end_str: str) -> pd.Series | Non
     return None
 
 
-def _evaluate(actual: pd.Series, pred: pd.Series) -> dict | None:
-    """Compute MSE, RMSE, MAE on the common index of *actual* and *pred*."""
-    from sklearn.metrics import mean_absolute_error, mean_squared_error
-
-    common = actual.index.intersection(pred.index)
-    if len(common) == 0:
-        return None
-    a = actual.reindex(common).dropna()
-    p = pred.reindex(common).dropna()
-    common = a.index.intersection(p.index)
-    a, p = a.reindex(common), p.reindex(common)
-    if len(a) == 0:
-        return None
-    mse = mean_squared_error(a, p)
-    return {
-        "MSE": mse,
-        "RMSE": float(np.sqrt(mse)),
-        "MAE": float(mean_absolute_error(a, p)),
-        "n": int(len(a)),
-    }
-
-
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+HISTORY_DAYS = 60  # minimum history before the first backtest day (LR uses 56)
 
 
 def main() -> None:
     st.title("⚖️ Model Comparison")
     st.caption(
-        "Back-test **Moving Average** vs **Linear Regression** on a held-out window "
-        "of ENTSO-E day-ahead prices."
+        "Rolling day-ahead backtest: every day's 24 hours are forecast at noon the day "
+        "before, using only prices known then, and compared with naive baselines."
     )
 
     # ── Token check ──────────────────────────────────────────────────────────
@@ -152,210 +135,88 @@ def main() -> None:
 
     # ── Sidebar controls ─────────────────────────────────────────────────────
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### Comparison settings")
+    st.sidebar.markdown("### Backtest settings")
+    default_zone = "NO_2" if "NO_2" in SUPPORTED_COUNTRIES else DEFAULT_COUNTRY
     country = st.sidebar.selectbox(
-        "Country",
+        "Bidding zone",
         options=SUPPORTED_COUNTRIES,
-        index=SUPPORTED_COUNTRIES.index(DEFAULT_COUNTRY) if DEFAULT_COUNTRY in SUPPORTED_COUNTRIES else 0,
+        index=SUPPORTED_COUNTRIES.index(default_zone),
     )
-    days_back = st.sidebar.slider(
-        "History (days)",
-        min_value=7, max_value=60, value=21,
-        help="Total history fetched (train + holdout).",
+    test_days = st.sidebar.slider(
+        "Days to backtest",
+        min_value=7, max_value=90, value=28,
+        help=f"Delivery days evaluated; {HISTORY_DAYS} extra days are fetched as history.",
     )
-    holdout_hours = st.sidebar.slider(
-        "Holdout window (hours)",
-        min_value=12, max_value=168, value=48, step=12,
-        help="Last N hours used as the test set; the rest is the train set.",
-    )
+    st.sidebar.caption("For a full year, use `python scripts/compare_models.py` on the cached history.")
 
-    if st.sidebar.button("▶ Run comparison", type="primary", use_container_width=True):
-        min_required = holdout_hours + 168  # at least one week of lags for LR
-        if days_back * 24 < min_required:
-            st.sidebar.warning(
-                f"Increase history to at least {min_required // 24 + 1} days "
-                f"(holdout + 7 day lag for LR model)."
-            )
-            return
-
-        end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
-        start = end - timedelta(days=days_back)
+    if st.sidebar.button("▶ Run backtest", type="primary", width="stretch"):
+        last_day = pd.Timestamp.now(tz=DEFAULT_TIMEZONE).normalize() - timedelta(days=1)
+        first_test = last_day - timedelta(days=test_days - 1)
+        start = first_test - timedelta(days=HISTORY_DAYS + 1)
         with st.spinner(f"Fetching {country} prices…"):
-            series = _fetch_series(country, str(start), str(end))
-
-        if series is None or len(series) < holdout_hours + 168:
-            st.error(
-                "Not enough data returned. Try a longer history window or a different country."
-            )
+            series = _fetch_series(country, str(start), str(last_day))
+        if series is None or len(series) < 24 * (HISTORY_DAYS + 7):
+            st.error("Not enough data returned for this zone and window.")
             return
+        with st.spinner(f"Backtesting {test_days} days (models refitted daily)…"):
+            results = rolling_backtest(series, first_test.date(), (last_day + timedelta(days=1)).date(),
+                                       default_models(), tz=DEFAULT_TIMEZONE)
+        st.session_state["bt_results"] = results
+        st.session_state["bt_country"] = country
 
-        # Ensure tz
-        if series.index.tz is None:
-            series.index = series.index.tz_localize(DEFAULT_TIMEZONE, ambiguous="infer")
-
-        train = series.iloc[:-holdout_hours]
-        actual = series.iloc[-holdout_hours:]
-
-        st.session_state["cmp_train"] = train
-        st.session_state["cmp_actual"] = actual
-        st.session_state["cmp_country"] = country
-        st.session_state["cmp_holdout"] = holdout_hours
-
-    # ── Guard ────────────────────────────────────────────────────────────────
-    if "cmp_train" not in st.session_state:
-        st.info("Configure the settings in the sidebar and click **Run comparison**.")
+    if "bt_results" not in st.session_state:
+        st.info("Choose a zone and window in the sidebar and click **Run backtest**.")
         return
 
-    train: pd.Series = st.session_state["cmp_train"]
-    actual: pd.Series = st.session_state["cmp_actual"]
-    country_label: str = st.session_state.get("cmp_country", "??")
-    holdout: int = st.session_state.get("cmp_holdout", holdout_hours)
+    results: pd.DataFrame = st.session_state["bt_results"]
+    label: str = st.session_state["bt_country"]
+    summary = summarise(results)
+    models = model_columns(results)
+    n_days = results["delivery_day"].nunique()
 
-    st.success(
-        f"✓ Train: **{len(train)}** points | Test (holdout): **{len(actual)}** points "
-        f"| Country: **{country_label}**"
-    )
+    st.success(f"✓ {label}: {n_days} delivery days, {len(results)} hours evaluated")
 
-    # ── Run models ────────────────────────────────────────────────────────────
-    actual_index = actual.index
-    pred_ma: pd.Series | None = None
-    pred_lr: pd.Series | None = None
-    err_ma: str | None = None
-    err_lr: str | None = None
+    # ── Headline metrics ─────────────────────────────────────────────────────
+    st.markdown("### Mean absolute error (EUR/MWh)")
+    cols = st.columns(len(models))
+    ref = summary.loc["naive_weekly", "MAE"] if "naive_weekly" in summary.index else None
+    for col, m in zip(cols, models):
+        mae = summary.loc[m, "MAE"]
+        delta = None if ref is None or m == "naive_weekly" else f"{mae - ref:+.2f} vs last week"
+        col.metric(MODEL_LABELS.get(m, m), f"{mae:.2f}", delta=delta, delta_color="inverse")
+    st.caption(f"Spike hours: actual ≥ {summary.attrs['spike_threshold']:.1f} EUR/MWh (top 5%). "
+               "Skill = 1 − MAE / MAE(same hour last week); positive beats the baseline.")
+    st.dataframe(summary.rename(index=MODEL_LABELS).round(3), width="stretch")
 
-    with st.spinner("Running Moving Average…"):
-        try:
-            ef = ElectricityForecaster(api_token=os.getenv("ENTSOE_API_TOKEN"))
-            fc_ma = ef.simple_forecast(train, periods=holdout, method="moving_average")
-            if fc_ma is not None:
-                raw_arr = np.asarray(fc_ma["forecast"].iloc[:len(actual_index)])
-                pred_ma = pd.Series(raw_arr, index=actual_index)
-        except Exception as exc:
-            err_ma = str(exc)
+    # ── Charts ────────────────────────────────────────────────────────────────
+    import plotly.graph_objects as go
 
-    with st.spinner("Training and running Linear Regression…"):
-        try:
-            lr = LinearRegressionForecaster(lag_hours=(24, 168))
-            lr.fit(train)
-            fc_lr = lr.forecast_df(holdout)
-            raw_arr_lr = np.asarray(fc_lr["forecast"].iloc[:len(actual_index)])
-            pred_lr = pd.Series(raw_arr_lr, index=actual_index)
-        except Exception as exc:
-            err_lr = str(exc)
+    daily = (results[models].sub(results["actual"], axis=0).abs()
+             .groupby(results["delivery_day"]).mean())
+    fig = go.Figure()
+    for i, m in enumerate(models):
+        fig.add_trace(go.Scatter(x=daily.index, y=daily[m], mode="lines+markers",
+                                 name=MODEL_LABELS.get(m, m),
+                                 line=dict(color=CHART_COLOURS[i % len(CHART_COLOURS)], width=2)))
+    fig.update_layout(title=f"{label} – daily MAE by model", yaxis_title="MAE (EUR/MWh)",
+                      template="plotly_white", height=420, hovermode="x unified",
+                      legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+    st.plotly_chart(fig, width="stretch")
 
-    if err_ma:
-        st.warning(f"Moving Average model error: {err_ma}")
-    if err_lr:
-        st.warning(f"Linear Regression model error: {err_lr}")
+    fig2 = go.Figure()
+    fig2.add_trace(go.Scatter(x=results.index, y=results["actual"], mode="lines", name="Actual",
+                              line=dict(color="#1a1a1a", width=2)))
+    for i, m in enumerate(models):
+        fig2.add_trace(go.Scatter(x=results.index, y=results[m], mode="lines",
+                                  name=MODEL_LABELS.get(m, m), visible="legendonly" if i < 2 else True,
+                                  line=dict(color=CHART_COLOURS[i % len(CHART_COLOURS)], width=1.5)))
+    fig2.update_layout(title=f"{label} – actual vs day-ahead forecasts", yaxis_title="EUR/MWh",
+                       template="plotly_white", height=480, hovermode="x unified",
+                       legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0))
+    st.plotly_chart(fig2, width="stretch")
 
-    # ── Metrics ───────────────────────────────────────────────────────────────
-    metrics_ma = _evaluate(actual, pred_ma) if pred_ma is not None else None
-    metrics_lr = _evaluate(actual, pred_lr) if pred_lr is not None else None
-
-    st.markdown("### Evaluation metrics")
-    st.caption(f"Holdout: last {holdout} hours · Actual mean: {actual.mean():.2f} €/MWh")
-
-    mcol1, mcol2 = st.columns(2)
-
-    with mcol1:
-        st.markdown("**Moving Average**")
-        if metrics_ma:
-            c1, c2, c3 = st.columns(3)
-            c1.metric("RMSE", f"{metrics_ma['RMSE']:.2f}")
-            c2.metric("MAE", f"{metrics_ma['MAE']:.2f}")
-            c3.metric("MSE", f"{metrics_ma['MSE']:.2f}")
-        else:
-            st.info("No metrics (model failed).")
-
-    with mcol2:
-        st.markdown("**Linear Regression**")
-        if metrics_lr:
-            c1, c2, c3 = st.columns(3)
-            c1.metric("RMSE", f"{metrics_lr['RMSE']:.2f}")
-            c2.metric("MAE", f"{metrics_lr['MAE']:.2f}")
-            c3.metric("MSE", f"{metrics_lr['MSE']:.2f}")
-        else:
-            st.info("No metrics (model failed).")
-
-    # Winner badge
-    if metrics_ma and metrics_lr:
-        if metrics_lr["RMSE"] < metrics_ma["RMSE"]:
-            delta = metrics_ma["RMSE"] - metrics_lr["RMSE"]
-            st.markdown(
-                f'<span class="winner-badge">🏆 Linear Regression wins</span> '
-                f'by **{delta:.2f} RMSE** on this holdout period.',
-                unsafe_allow_html=True,
-            )
-        elif metrics_ma["RMSE"] < metrics_lr["RMSE"]:
-            delta = metrics_lr["RMSE"] - metrics_ma["RMSE"]
-            st.markdown(
-                f'<span class="winner-badge">🏆 Moving Average wins</span> '
-                f'by **{delta:.2f} RMSE** on this holdout period.',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown("**Tie** – both models have identical RMSE.")
-
-    # ── Chart ─────────────────────────────────────────────────────────────────
-    st.markdown("### Actual vs. forecasts")
-    try:
-        import plotly.graph_objects as go
-
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(
-            x=actual.index, y=actual.values,
-            mode="lines", name="Actual",
-            line=dict(color="#1a1a1a", width=2.5),
-            hovertemplate="%{x|%Y-%m-%d %H:%M}<br>Actual: <b>%{y:.2f}</b><extra></extra>",
-        ))
-        if pred_ma is not None:
-            fig.add_trace(go.Scatter(
-                x=pred_ma.index, y=pred_ma.values,
-                mode="lines", name="Moving Average",
-                line=dict(color=CHART_COLOURS[0], width=1.5, dash="dash"),
-            ))
-        if pred_lr is not None:
-            fig.add_trace(go.Scatter(
-                x=pred_lr.index, y=pred_lr.values,
-                mode="lines", name="Linear Regression",
-                line=dict(color=CHART_COLOURS[1], width=1.5, dash="dashdot"),
-            ))
-        fig.update_layout(
-            title=f"{country_label} – Actual vs. Forecasts (holdout {holdout} h)",
-            xaxis_title="Time",
-            yaxis_title="Price (€/MWh)",
-            template="plotly_white",
-            height=480,
-            hovermode="x unified",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        )
-        st.plotly_chart(fig, use_container_width=True)
-
-        # Download
-        download_df = pd.DataFrame({"actual": actual})
-        if pred_ma is not None:
-            download_df["moving_average"] = pred_ma
-        if pred_lr is not None:
-            download_df["linear_regression"] = pred_lr
-        st.download_button(
-            "⬇ Download comparison CSV",
-            data=download_df.to_csv(),
-            file_name=f"{country_label}_model_comparison_{holdout}h.csv",
-            mime="text/csv",
-        )
-
-    except ImportError:
-        st.warning("Install plotly for charts: `pip install plotly`")
-
-    # ── Full metrics table ────────────────────────────────────────────────────
-    with st.expander("Full metrics table"):
-        rows = []
-        if metrics_ma:
-            rows.append({"Model": "Moving Average", **metrics_ma})
-        if metrics_lr:
-            rows.append({"Model": "Linear Regression", **metrics_lr})
-        if rows:
-            st.dataframe(pd.DataFrame(rows).round(4), use_container_width=True, hide_index=True)
+    st.download_button("⬇ Download hourly backtest CSV", data=results.to_csv(),
+                       file_name=f"{label}_backtest_{n_days}d.csv", mime="text/csv")
 
 
 if __name__ == "__main__":
