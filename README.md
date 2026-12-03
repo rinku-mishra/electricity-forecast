@@ -1,338 +1,196 @@
-# ⚡ Electricity Forecast
+# Electricity Forecast: Norway's five price zones
 
-> European electricity market data fetching, exploration, and forecasting toolkit  
-> powered by the **ENTSO-E Transparency Platform API**.
+Hourly day-ahead electricity prices for Norway's bidding zones NO1–NO5,
+with reservoir data, an honest rolling backtest, and simple models
+compared against the baselines a power analyst checks first.
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
-[![Streamlit](https://img.shields.io/badge/Dashboard-Streamlit-red)](https://streamlit.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+Data: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/) (prices),
+[NVE](https://www.nve.no/) reservoir statistics, daily temperature from the
+[Open-Meteo](https://open-meteo.com/) ERA5 archive (or
+[MET Norway Frost](https://frost.met.no/) stations when a client ID is set),
+and ENTSO-E actual load.
 
----
+## Findings (data to 4 December 2026)
 
-## Table of Contents
+**1. One country, five prices.** Southern Norway (NO1, NO2, NO5) and the
+north (NO3, NO4) are separated by grid bottlenecks. In 2025 NO2 averaged
+65 EUR/MWh and NO4 9 EUR/MWh; in 2026 the gap between the highest and
+lowest zone widened to 88 EUR/MWh.
 
-1. [Overview](#overview)
-2. [Project Structure](#project-structure)
-3. [Quick Start](#quick-start)
-4. [Dashboard](#dashboard)
-5. [CLI Scripts](#cli-scripts)
-6. [Package API](#package-api)
-7. [Testing](#testing)
-8. [Configuration Reference](#configuration-reference)
-9. [Deployment](#deployment)
-10. [Contributing](#contributing)
+![Monthly average price per zone](outputs/zone_monthly_prices.png)
 
----
+| Annual mean, EUR/MWh | NO1 | NO2 | NO3 | NO4 | NO5 |
+|---|---:|---:|---:|---:|---:|
+| 2023 | 67.0 | 79.4 | 38.6 | 29.9 | 67.0 |
+| 2024 | 42.0 | 50.1 | 28.2 | 23.3 | 41.0 |
+| 2025 | 58.4 | 65.4 | 21.1 | 8.7 | 46.9 |
+| 2026 (to 4 Dec) | 117.2 | 121.3 | 89.4 | 33.5 | 116.5 |
 
-## Overview
+**2. Reservoirs and price move together in NO2.** Since mid-2025 NO2's
+reservoirs have been below their 20-year median, and by late November 2026
+they stood at 48 % — 31 points below normal and under the 20-year minimum
+for the week. Weekly price and reservoir deviation correlate at −0.71 over
+2023–2026. Both series trend, so this is a correlation, not a measured
+effect.
 
-This project provides three layers of tooling for European electricity market data:
+![Reservoir deviation and weekly price, NO2](outputs/reservoir_vs_price_NO2.png)
 
-| Layer | Description |
-|---|---|
-| **Core package** (`electricity_forecast/`) | Data client, config, and two forecast models |
-| **Streamlit dashboard** (`app/`) | Interactive multi-page web UI |
-| **CLI scripts** (`scripts/`) | Headless analysis and back-testing |
+**3. A cold day costs more, but only in winter.** Norway heats largely
+with electricity: Oslo's zone uses twice as much power in winter as in
+summer. A winter day colder than the rest of its month pulls demand up in
+every zone (correlation −0.83) and price up in the south. In summer the
+price link disappears. Comparing each day with
+its own month's average (which removes the seasonal cycle and the 2026
+price jump):
 
-**Data source**: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/) – the official pan-European electricity market data provider. Covers 25+ countries with hourly day-ahead prices, load forecasts, and generation data.
+| Per 1 °C colder than the month's average | NO1 | NO2 | NO3 | NO4 | NO5 |
+|---|---:|---:|---:|---:|---:|
+| Price, winter (EUR/MWh) | +3.2 | +3.8 | +3.7 | +0.9 | +2.2 |
+| Price, summer (EUR/MWh) | −1.0 | −2.7 | −0.8 | +0.1 | −0.7 |
+| Coldest 10 % of winter days vs month average (EUR/MWh) | +24 | +17 | +28 | +10 | +13 |
+| Consumption, winter (MW) | +103 | +70 | +50 | +26 | +30 |
+| Consumption, summer (MW) | +30 | +22 | +19 | +17 | +8 |
 
-**Forecast models**:
-- **Moving Average** – fast baseline with seasonal adjustment and 95 % CI
-- **Linear Regression** – sklearn model with engineered features (trend, cyclic hour, DOW, lag-24/168)
-- **TimeGPT** *(optional)* – Nixtla foundation model via `nixtlats` + `TIMEGPT_API_KEY`
+![Winter vs summer temperature effect on price, NO1](outputs/temperature_by_season_NO1.png)
 
----
+- Demand reacts everywhere, but price only where the grid is tight. The far
+  north (NO4, Tromsø) is the coldest zone and its demand still rises on
+  cold days, yet its price barely moves: it has a large power surplus and
+  limited transmission south.
+- In summer NO2 prices rise slightly on *warm* days. NO2 is the zone most
+  tied to Germany and the UK by cable, so the continent's summer demand
+  probably matters more there than Norwegian weather.
+- Cold, calm high-pressure days also bring little wind, so the winter slope
+  mixes heating demand with weather that travels with it. It is an
+  association, not a causal estimate.
 
-## Project Structure
+![Temperature sensitivity by zone and season](outputs/temperature_sensitivity_zones.png)
 
-```
-electricity_forecast/               ← project root
-│
-├── electricity_forecast/           ← Python package
-│   ├── __init__.py
-│   ├── config.py                   ← constants, defaults, colour palette
-│   ├── data/
-│   │   ├── __init__.py
-│   │   └── entsoe_client.py        ← EntsoeDataExplorer + DataStructureInfo
-│   └── models/
-│       ├── __init__.py
-│       ├── statistical.py          ← ElectricityForecaster (MA, linear, exp)
-│       └── linear_regression.py    ← LinearRegressionForecaster (sklearn)
-│
-├── app/                            ← Streamlit multi-page app
-│   ├── main.py                     ← Home / landing page
-│   └── pages/
-│       ├── 01_Data_Explorer.py     ← Fetch, inspect, chart, quick forecast
-│       ├── 02_LR_Forecast.py       ← LR model with feature engineering
-│       └── 03_Model_Comparison.py  ← Back-test MA vs LR
-│
-├── scripts/                        ← Headless CLI tools
-│   ├── run_analysis.py             ← Fetch + plot + stats (CI-friendly)
-│   └── compare_models.py           ← Back-test and print metrics
-│
-├── tests/
-│   ├── __init__.py
-│   └── test_api.py                 ← Unit + integration tests
-│
-├── docs/
-│   ├── DATA_GUIDE.md               ← ENTSO-E data types & analysis ideas
-│   ├── SETUP_TOKEN.md              ← Detailed token setup instructions
-│   └── TIMEGPT_SETUP.md            ← Optional TimeGPT integration guide
-│
-├── outputs/                        ← Generated plots (git-ignored)
-│   └── .gitkeep
-│
-├── .env.example                    ← Copy to .env and fill in your token
-├── .gitignore
-├── pyproject.toml
-├── requirements.txt
-├── requirements-dev.txt
-└── README.md
-```
+**4. A simple model barely beats "same hour yesterday".** Rolling day-ahead
+backtest for NO2, December 2025 – November 2026 (365 days, 8 760 hours):
 
----
+| Model | MAE | RMSE | MAE, top-5 % hours | Worst month MAE | Skill vs last week |
+|---|---:|---:|---:|---:|---:|
+| Same hour yesterday | 19.6 | 30.7 | **33.4** | 29.3 | 30 % |
+| Same hour last week | 28.2 | 42.3 | 64.5 | 48.6 | 0 % |
+| Moving average | 22.8 | 32.0 | 35.5 | 31.7 | 19 % |
+| Linear regression | **19.4** | **27.2** | 37.6 | **28.2** | 31 % |
+| Linear regression + reservoir | **19.4** | **27.2** | 34.8 | 28.3 | 31 % |
+| Linear regression + temperature, observed (D-2) | 19.7 | 27.3 | 36.6 | 28.4 | 30 % |
+| Linear regression + temperature of day D ¹ | **19.4** | **26.8** | **32.8** | 28.9 | 31 % |
 
-## Quick Start
+EUR/MWh; top-5 % hours are those with actual price ≥ 199 EUR/MWh.
+¹ Uses the *observed* temperature of the delivery day as a stand-in for a
+perfect day-ahead weather forecast, so it is an upper bound, not a tradeable result.
 
-### 1. Clone / download
+- Every model beats *same hour last week* by about 30 %, but the regression
+  only ties *same hour yesterday* on MAE, and does worse on price spikes.
+- Adding the reservoir deviation leaves the average unchanged but cuts the
+  spike-hour error from 37.6 to 34.8 EUR/MWh.
+- Yesterday's observed temperature does not help: what moves D's price is
+  D's own weather. With D's temperature (a perfect weather forecast) the
+  spike-hour error falls to 32.8 EUR/MWh, the only model that beats
+  *same hour yesterday* on spikes. The value of temperature is in the
+  forecast, not the history.
+- The regression's 90 % interval covered 87 % of outcomes over the year,
+  ranging from 97 % in calm months to 75 % in September 2026, when errors
+  jumped. An interval built from the previous 60 days' out-of-sample errors
+  per hour also covered 87 %: both lag behind a sudden rise in volatility.
 
-```bash
-git clone https://github.com/<your-username>/electricity-forecast.git
-cd electricity-forecast
-```
+![Monthly backtest error by model, NO2](outputs/backtest_NO2_monthly_mae.png)
 
-### 2. Create a virtual environment
+Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature`.
 
-```bash
-python -m venv .venv
-source .venv/bin/activate        # macOS / Linux
-# .venv\Scripts\activate         # Windows
-```
+## How the backtest works
 
-### 3. Install dependencies
+The question is the one a day-ahead trader faces: **at noon on day D-1, when
+the auction for day D closes, what will each of D's hours cost?**
 
-```bash
-pip install -r requirements.txt
-```
+- For every delivery day in the test year, models see only prices up to the
+  end of D-1 (published the day before) and forecast D's 24 hours
+  (23 or 25 on daylight-saving days).
+- Models are **refitted every day inside the loop**; the backtest checks
+  in code that no model's history reaches past the cutoff.
+- Exogenous inputs are indexed by when they were **published**: NVE reservoir
+  figures for week W appear on the Wednesday after, 13:00, so a forecast
+  issued before then cannot use them.
+- Baselines: *same hour yesterday* and *same hour last week*.
+- Reported: MAE and RMSE over the full year, MAE in the top-5 % price hours,
+  MAE by month (including the worst month), and the skill against last week
+  (1 − MAE / MAE_baseline).
+- Prediction intervals: the in-sample interval the regression reports is
+  compared with an out-of-sample interval built from the previous 60 days'
+  errors at the same hour.
 
-For development tools (pytest, ruff, mypy):
-```bash
-pip install -r requirements-dev.txt
-```
+Code: [`electricity_forecast/backtest.py`](electricity_forecast/backtest.py).
 
-### 4. Configure your ENTSO-E API token
+## Data notes
 
-```bash
-cp .env.example .env
-# Open .env and replace the placeholder with your real token
-```
+- Day-ahead prices are published per **bidding zone**. Country codes such as
+  `NO`, `SE`, `DK`, `IT` or `DE` return no data; use `NO_2`, `SE_3`, `DK_1`,
+  `IT_NORD`, `DE_LU`, … (see `SUPPORTED_COUNTRIES` in `config.py`).
+- Since **1 October 2025** the day-ahead market clears in 15-minute steps.
+  Prices are aggregated to hourly means so the series is uniform.
+- The price cache stores timestamps in UTC; validation checks there are no
+  gaps, duplicate hours or daylight-saving shifts (`tests/test_history_backtest.py`).
+- NVE's "normal" is the 2006–2025 median filling for the same ISO week.
 
-See [docs/SETUP_TOKEN.md](docs/SETUP_TOKEN.md) for how to obtain a token.
-
-### 5. Verify the connection
-
-```bash
-python -m electricity_forecast.data.entsoe_client --country FR
-```
-
-You should see a data structure table with ~24 hourly price rows.
-
----
-
-## Dashboard
-
-The Streamlit app has three pages accessible from the sidebar:
+## Quick start
 
 ```bash
-streamlit run app/main.py
+python3 -m venv .venv && source .venv/bin/activate      # Python 3.10+
+pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env        # add ENTSOE_API_TOKEN (see docs/SETUP_TOKEN.md)
+
+python scripts/fetch_history.py          # NO1–NO5 hourly prices from 2023 → data/*.parquet
+python scripts/fetch_fundamentals.py --with-load   # NVE reservoirs, temperature, consumption
+python scripts/make_charts.py            # zone, reservoir and temperature charts → outputs/
+python scripts/compare_models.py --with-reservoir --with-temperature   # backtest, NO2, last 12 months
+streamlit run app/main.py                # interactive dashboard
 ```
 
-Then open **http://localhost:8501**.
+The first history download takes a few minutes per zone; reruns fetch only
+new days.
 
-| Page | Description |
-|---|---|
-| 📊 Data Explorer | Fetch prices, inspect structure, view stats & chart, quick forecast |
-| 📈 LR Forecast | Train LR model, plot history + forecast with 95 % CI, download CSV |
-| ⚖️ Model Comparison | Back-test MA vs LR, compare RMSE / MAE, download results |
+## Project layout
 
-**Performance**: all API calls are cached for 5 minutes (`@st.cache_data(ttl=300)`), so changing chart settings or forecast horizons is instant after the first fetch.
+```
+electricity_forecast/
+  config.py               zones, timezones, defaults
+  data/entsoe_client.py   ENTSO-E client: retries, 15-min → hourly
+  data/history.py         multi-year parquet cache + gap/duplicate validation
+  data/nve.py             NVE weekly reservoir filling (open API)
+  data/openmeteo.py       Open-Meteo ERA5 daily temperature (no key)
+  data/frost.py           MET Norway Frost daily temperature (needs client ID)
+  data/consumption.py     ENTSO-E actual load per zone
+  seasonal.py             winter vs summer temperature sensitivity
+  models/statistical.py   moving average / linear trend / exponential smoothing
+  models/linear_regression.py   regression on hour, weekday, lags (+ exogenous)
+  backtest.py             rolling day-ahead backtest and metrics
+  charts.py               static charts
+scripts/                  fetch_history, fetch_fundamentals, make_charts,
+                          compare_models (backtest), run_analysis (quick look)
+app/                      Streamlit dashboard (explorer, LR forecast, backtest)
+tests/                    unit tests; live-API tests run when a token is set
+```
 
----
-
-## CLI Scripts
-
-### Full analysis (fetch + plot)
+## Tests
 
 ```bash
-# France, 7 days, 48-hour forecast (defaults)
-python scripts/run_analysis.py
-
-# Custom options
-python scripts/run_analysis.py --country DE --days 14 --forecast-hours 24
-python scripts/run_analysis.py --country ES --no-load   # skip load data
+python -m pytest tests/
 ```
 
-Output plots are saved to `outputs/`.
+Unit tests use synthetic data and need no token. Live ENTSO-E tests run
+when `ENTSOE_API_TOKEN` is set; the cache test runs when `data/` holds
+fetched prices.
 
-### Model back-test
+## Configuration
 
-```bash
-# France, 21 days history, 48-hour holdout (defaults)
-python scripts/compare_models.py
-
-# Custom
-python scripts/compare_models.py --country FR --days 30 --hours 72
-```
-
-### ENTSO-E data explorer (CLI)
-
-```bash
-# Quick data structure inspection
-python -m electricity_forecast.data.entsoe_client --country FR
-python -m electricity_forecast.data.entsoe_client -c DE --days-ago-end 14 --days-span 3 -v
-```
-
----
-
-## Package API
-
-```python
-from electricity_forecast.data import EntsoeDataExplorer
-from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
-
-# ── Fetch data ────────────────────────────────────────────────────────────────
-explorer = EntsoeDataExplorer()                     # reads ENTSOE_API_TOKEN from env
-info = explorer.fetch_day_ahead_prices("FR")        # returns DataStructureInfo
-print(info.statistics)                              # {'mean': 62.3, 'min': 10.1, ...}
-print(info.count)                                   # 24
-
-# ── Statistical forecasting ────────────────────────────────────────────────────
-fc = ElectricityForecaster()
-prices = fc.fetch_day_ahead_prices("FR")            # pd.Series
-forecast = fc.simple_forecast(prices, periods=48, method="moving_average")
-# forecast: pd.DataFrame with columns [forecast, lower_bound, upper_bound]
-
-# ── Linear Regression forecasting ─────────────────────────────────────────────
-model = LinearRegressionForecaster(lag_hours=(24, 168))
-model.fit(prices)
-fc_df = model.forecast_df(48, confidence=0.95)
-print(fc_df.head())
-```
-
-### Key classes
-
-| Class | Module | Description |
+| Variable | Required | Purpose |
 |---|---|---|
-| `EntsoeDataExplorer` | `electricity_forecast.data` | Fetches ENTSO-E prices with retry + structured output |
-| `DataStructureInfo` | `electricity_forecast.data` | Immutable result dataclass from every fetch |
-| `ElectricityForecaster` | `electricity_forecast.models` | Statistical baseline models |
-| `LinearRegressionForecaster` | `electricity_forecast.models` | sklearn LR with time-series features |
+| `ENTSOE_API_TOKEN` | yes | ENTSO-E API token |
+| `FROST_CLIENT_ID` | no | MET Norway Frost station temperature instead of Open-Meteo |
+| `TIMEGPT_API_KEY` | no | Nixtla TimeGPT, optional model (docs/TIMEGPT_SETUP.md) |
 
----
-
-## Testing
-
-```bash
-# Run all tests (unit tests only – no API required)
-python -m pytest tests/ -v
-
-# Run with coverage report
-python -m pytest tests/ --cov=electricity_forecast --cov-report=term-missing
-
-# Run including live API tests (requires ENTSOE_API_TOKEN)
-ENTSOE_API_TOKEN=<your_token> python -m pytest tests/ -v
-
-# Or use the standalone test runner
-python tests/test_api.py
-```
-
-Tests are split into:
-- **Unit tests** – no API calls, run always (synthetic data)
-- **Integration tests** – marked `@unittest.skipIf(token_missing)`, skipped in CI
-
----
-
-## Configuration Reference
-
-All project-wide constants live in `electricity_forecast/config.py`.
-
-| Constant | Default | Description |
-|---|---|---|
-| `DEFAULT_TIMEZONE` | `"Europe/Brussels"` | Timezone for all timestamps |
-| `DEFAULT_COUNTRY` | `"FR"` | Fallback country code |
-| `DEFAULT_RETRY_COUNT` | `3` | API call retry attempts |
-| `DEFAULT_RETRY_DELAY` | `2.0 s` | Initial back-off (doubles each retry) |
-| `DEFAULT_FORECAST_PERIODS` | `48` | Default forecast horizon (hours) |
-| `CACHE_TTL_SECONDS` | `300` | Streamlit cache lifetime |
-| `CONFIDENCE_Z_95` | `1.96` | Z-score for 95 % CI |
-
-Environment variables (set in `.env`):
-
-| Variable | Required | Description |
-|---|---|---|
-| `ENTSOE_API_TOKEN` | **Yes** | ENTSO-E personal API token |
-| `TIMEGPT_API_KEY` | No | Nixtla TimeGPT key (optional) |
-
----
-
-## Deployment
-
-### Local / development
-
-```bash
-streamlit run app/main.py
-```
-
-### Docker
-
-```dockerfile
-FROM python:3.11-slim
-WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
-EXPOSE 8501
-CMD ["streamlit", "run", "app/main.py", "--server.port=8501", "--server.address=0.0.0.0"]
-```
-
-```bash
-docker build -t electricity-forecast .
-docker run -p 8501:8501 -e ENTSOE_API_TOKEN=<your_token> electricity-forecast
-```
-
-### Streamlit Cloud
-
-1. Push this repository to GitHub.
-2. Go to [share.streamlit.io](https://share.streamlit.io) → **New app**.
-3. Set **Main file path** to `app/main.py`.
-4. Add `ENTSOE_API_TOKEN` in **Advanced settings → Secrets**.
-
-### Heroku / Railway / Fly.io
-
-Add a `Procfile`:
-```
-web: streamlit run app/main.py --server.port=$PORT --server.address=0.0.0.0
-```
-
-Set the `ENTSOE_API_TOKEN` environment variable in the platform's dashboard.
-
----
-
-## Contributing
-
-1. Fork the repository and create a feature branch.
-2. Install dev dependencies: `pip install -r requirements-dev.txt`
-3. Run the test suite: `python -m pytest tests/ -v`
-4. Lint your code: `ruff check . && ruff format .`
-5. Open a pull request with a clear description.
-
----
-
-## Data Attribution
-
-Data provided by the [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)  
-under the [ENTSO-E terms of use](https://transparency.entsoe.eu/content/static_content/Static%20content/terms%20and%20conditions/Terms%20and%20Conditions.html).
-
----
-
-*Built with [Streamlit](https://streamlit.io/), [Plotly](https://plotly.com/), [entsoe-py](https://github.com/EnergieID/entsoe-py), and [scikit-learn](https://scikit-learn.org/).*
+Data © ENTSO-E, NVE, Open-Meteo (CC BY 4.0, ERA5 by Copernicus/ECMWF) and
+MET Norway, used under their respective terms.

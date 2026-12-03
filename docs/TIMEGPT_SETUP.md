@@ -17,7 +17,7 @@ TimeGPT is Nixtla's advanced time series forecasting API that uses transformer m
 ### 1. Install the Package
 
 ```bash
-pip install nixtlats
+pip install nixtla
 ```
 
 ### 2. Get Your API Key
@@ -119,8 +119,8 @@ forecast_simple = forecaster.simple_forecast(
 ## Troubleshooting
 
 ### "TimeGPT not available"
-- Install: `pip install nixtlats`
-- Check if package is installed: `pip list | grep nixtlats`
+- Install: `pip install nixtla`
+- Check if package is installed: `pip list | grep nixtla`
 
 ### "TimeGPT API key not found"
 - Add `TIMEGPT_API_KEY` to your `.env` file

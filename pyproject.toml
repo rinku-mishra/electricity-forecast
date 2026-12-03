@@ -1,6 +1,6 @@
 [build-system]
 requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "electricity-forecast"
@@ -34,6 +34,7 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "streamlit>=1.32.0",
     "plotly>=5.18.0",
+    "pyarrow>=14.0.0",
 ]
 
 [project.optional-dependencies]
@@ -42,12 +43,11 @@ dev = [
     "pytest-cov>=4.1.0",
 ]
 timegpt = [
-    "nixtlats>=0.1.0",
+    "nixtla>=0.5.0",
 ]
 
 [project.scripts]
 ef-explore = "electricity_forecast.data.entsoe_client:run_cli"
-ef-analyse = "scripts.run_analysis:run"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -62,6 +62,8 @@ addopts = "-v --tb=short"
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP"]
 ignore = ["E501"]
 

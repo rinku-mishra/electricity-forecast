@@ -179,7 +179,7 @@ def main() -> None:
     y_label = "Price (€/MWh)" if data_type == "Day-ahead prices" else "Load (MW)"
 
     # ── Fetch button ─────────────────────────────────────────────────────────
-    if st.sidebar.button("🚀 Fetch & forecast", type="primary", use_container_width=True):
+    if st.sidebar.button("🚀 Fetch & forecast", type="primary", width="stretch"):
         end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
         start = end - timedelta(days=days_back)
         with st.spinner(f"Fetching {country} {data_type.lower()} from ENTSO-E…"):
@@ -284,11 +284,11 @@ def main() -> None:
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
     # ── Forecast table + download ─────────────────────────────────────────────
     with st.expander("Forecast table"):
-        st.dataframe(fc_df.round(2), use_container_width=True)
+        st.dataframe(fc_df.round(2), width="stretch")
         csv = fc_df.to_csv()
         st.download_button(
             "⬇ Download forecast CSV",
@@ -303,7 +303,7 @@ def main() -> None:
             coef_df = pd.DataFrame(
                 {"Feature": model.feature_names_, "Coefficient": model.model.coef_}
             ).sort_values("Coefficient", key=abs, ascending=False)
-            st.dataframe(coef_df.round(4), use_container_width=True, hide_index=True)
+            st.dataframe(coef_df.round(4), width="stretch", hide_index=True)
             st.caption(f"Intercept: {model.model.intercept_:.4f}")
 
 

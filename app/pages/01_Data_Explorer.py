@@ -172,9 +172,9 @@ def _render_structure(info: DataStructureInfo) -> None:
     )
 
     with st.expander("First 10 rows", expanded=True):
-        st.dataframe(info.head, use_container_width=True, hide_index=True)
+        st.dataframe(info.head, width="stretch", hide_index=True)
     with st.expander("Last 10 rows"):
-        st.dataframe(info.tail, use_container_width=True, hide_index=True)
+        st.dataframe(info.tail, width="stretch", hide_index=True)
 
     # Download button for full raw data
     if info.raw is not None:
@@ -242,7 +242,7 @@ def _render_chart(info: DataStructureInfo) -> None:
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def _render_forecast(info: DataStructureInfo) -> None:
@@ -318,10 +318,10 @@ def _render_forecast(info: DataStructureInfo) -> None:
             hovermode="x unified",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
         with st.expander("Forecast table"):
-            st.dataframe(forecast.round(2), use_container_width=True)
+            st.dataframe(forecast.round(2), width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +343,7 @@ def main() -> None:
         return
 
     # ── Fetch button ─────────────────────────────────────────────────────────
-    if st.sidebar.button("🔍 Fetch prices", type="primary", use_container_width=True):
+    if st.sidebar.button("🔍 Fetch prices", type="primary", width="stretch"):
         end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=days_ago_end)
         start = end - timedelta(days=days_span)
         with st.spinner(f"Fetching {country} prices from ENTSO-E…"):

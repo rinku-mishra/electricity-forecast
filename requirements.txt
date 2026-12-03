@@ -8,7 +8,7 @@
 #   pip install -r requirements.txt -r requirements-dev.txt
 #
 # For TimeGPT support (optional):
-#   pip install nixtlats
+#   pip install nixtla
 # ============================================================
 
 # ── Core data / numerics ─────────────────────────────────────
@@ -28,6 +28,9 @@ plotly>=5.18.0
 
 # ── Dashboard ────────────────────────────────────────────────
 streamlit>=1.32.0
+
+# ── Storage (parquet price cache) ─────────────────────────────
+pyarrow>=14.0.0
 
 # ── Utilities ────────────────────────────────────────────────
 requests>=2.31.0
