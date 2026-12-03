@@ -90,7 +90,7 @@ outputs/*
 logs/
 
 # ── Streamlit cache ──────────────────────────────────────────────
-.streamlit/
+.streamlit/secrets.toml
 
 # ── Cached market data (regenerate with scripts/fetch_history.py) ──
 data/*.parquet

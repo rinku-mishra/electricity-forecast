@@ -101,6 +101,22 @@ perfect day-ahead weather forecast, so it is an upper bound, not a tradeable res
 
 Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature`.
 
+## Dashboard
+
+`streamlit run app/main.py` opens an interactive version of the findings:
+
+- **Five price zones**: prices per zone at daily, weekly or monthly resolution, and the gap
+  between the dearest and cheapest zone.
+- **Reservoirs**: filling through the year against the 20-year range and median, back to 1995,
+  and weekly reservoir deviation against price.
+- **Temperature**: winter vs summer sensitivity per zone, for price or consumption, and any
+  winter day by day.
+- **Forecast backtest**: rerun the rolling backtest for any zone, window and feature set,
+  then inspect a single week.
+
+The findings pages read the local caches in `data/`, so they need no API token once the
+fetch scripts have run.
+
 ## How the backtest works
 
 The question is the one a day-ahead trader faces: **at noon on day D-1, when
@@ -146,7 +162,7 @@ python scripts/fetch_history.py          # NO1–NO5 hourly prices from 2023 →
 python scripts/fetch_fundamentals.py --with-load   # NVE reservoirs, temperature, consumption
 python scripts/make_charts.py            # zone, reservoir and temperature charts → outputs/
 python scripts/compare_models.py --with-reservoir --with-temperature   # backtest, NO2, last 12 months
-streamlit run app/main.py                # interactive dashboard
+streamlit run app/main.py                # dashboard: zones, reservoirs, temperature, backtest
 ```
 
 The first history download takes a few minutes per zone; reruns fetch only
@@ -170,7 +186,8 @@ electricity_forecast/
   charts.py               static charts
 scripts/                  fetch_history, fetch_fundamentals, make_charts,
                           compare_models (backtest), run_analysis (quick look)
-app/                      Streamlit dashboard (explorer, LR forecast, backtest)
+app/                      Streamlit dashboard: findings pages read data/ (no token);
+                          live explorer and forecast pages query ENTSO-E
 tests/                    unit tests; live-API tests run when a token is set
 ```
 
