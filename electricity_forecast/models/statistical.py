@@ -8,12 +8,13 @@ Models
 ``ElectricityForecaster``
     Wraps the ENTSO-E client and exposes three baseline forecast methods:
 
-    * ``"moving_average"`` – weighted recent average + trend extrapolation.
+    * ``"moving_average"`` – last-24h average + trend extrapolation.
     * ``"linear"``         – ordinary least-squares trend extrapolation.
     * ``"exponential"``    – single exponential smoothing.
     * ``"timegpt"``        – delegates to the Nixtla TimeGPT API if the
-      ``nixtlats`` package and ``TIMEGPT_API_KEY`` env var are present.
+      ``nixtla`` package and ``TIMEGPT_API_KEY`` env var are present.
 
+    Each method adds the average hour-of-day profile of the last 7 days.
     All methods return a ``pd.DataFrame`` with columns
     ``forecast``, ``upper_bound``, ``lower_bound`` (95 % CI).
 
@@ -66,15 +67,23 @@ class ElectricityForecaster:
     """
 
     def __init__(self, api_token: Optional[str] = None) -> None:
-        token = api_token or os.getenv("ENTSOE_API_TOKEN")
-        if not token:
-            raise ValueError(
-                "ENTSO-E API token required.\n"
-                "Set ENTSOE_API_TOKEN in your environment or .env file."
-            )
-        self._explorer = EntsoeDataExplorer(api_token=token)
+        # The token is only needed for fetching; forecasting works offline
+        # (e.g. on cached parquet history), so the client is created lazily.
+        self._token = api_token or os.getenv("ENTSOE_API_TOKEN")
+        self._explorer_obj: Optional[EntsoeDataExplorer] = None
         # Public data cache: keys are "<COUNTRY_CODE>_prices", "<CC>_load", etc.
         self.data: dict[str, Union[pd.Series, pd.DataFrame]] = {}
+
+    @property
+    def _explorer(self) -> EntsoeDataExplorer:
+        if self._explorer_obj is None:
+            if not self._token:
+                raise ValueError(
+                    "ENTSO-E API token required for fetching.\n"
+                    "Set ENTSOE_API_TOKEN in your environment or .env file."
+                )
+            self._explorer_obj = EntsoeDataExplorer(api_token=self._token)
+        return self._explorer_obj
 
     # ------------------------------------------------------------------
     # Data fetching (thin wrappers around EntsoeDataExplorer)
@@ -182,7 +191,7 @@ class ElectricityForecaster:
             Number of hourly periods to forecast ahead (default: 48).
         method : str
             One of ``"moving_average"``, ``"linear"``, ``"exponential"``,
-            or ``"timegpt"`` (requires nixtlats + TIMEGPT_API_KEY).
+            or ``"timegpt"`` (requires nixtla + TIMEGPT_API_KEY).
 
         Returns
         -------
@@ -235,7 +244,6 @@ class ElectricityForecaster:
         # ----------------------------------------------------------------
         # Build forecast index and values
         # ----------------------------------------------------------------
-        freq = pd.tseries.frequencies.to_offset("h") or pd.tseries.frequencies.to_offset("H")
         last_ts = series.index[-1]
         forecast_index = pd.date_range(
             start=last_ts + pd.Timedelta(hours=1),
@@ -244,12 +252,13 @@ class ElectricityForecaster:
             tz=last_ts.tz if hasattr(last_ts, "tz") else None,
         )
 
-        # Add a mild hourly seasonal factor (sin wave over 24-hour cycle)
+        # Hour-of-day profile: mean deviation of each hour from the daily mean
+        # over the last 7 days (additive).  Zero when the index has no hours.
+        profile = _hourly_profile(series)
         forecast_values: list[float] = []
         for i, ts in enumerate(forecast_index):
-            hour_of_day = ts.hour if hasattr(ts, "hour") else 0
-            seasonal = 1.0 + 0.1 * np.sin(2 * np.pi * hour_of_day / 24)
-            forecast_values.append(float(last_value + trend * (i + 1) * seasonal))
+            seasonal = profile.get(ts.hour, 0.0) if hasattr(ts, "hour") else 0.0
+            forecast_values.append(float(last_value + trend * (i + 1) + seasonal))
 
         forecast_series = pd.Series(forecast_values, index=forecast_index)
 
@@ -311,7 +320,7 @@ class ElectricityForecaster:
         Delegate forecasting to the Nixtla TimeGPT API.
 
         Requires:
-        * ``pip install nixtlats``
+        * ``pip install nixtla``
         * ``TIMEGPT_API_KEY`` environment variable
 
         Falls back to ``None`` gracefully when either is unavailable.
@@ -324,10 +333,13 @@ class ElectricityForecaster:
         series = pd.to_numeric(series, errors="coerce").dropna()
 
         try:
-            from nixtlats import NixtlaClient  # type: ignore[import]
+            from nixtla import NixtlaClient  # type: ignore[import]
         except ImportError:
-            logger.warning("TimeGPT not available. Install with: pip install nixtlats")
-            return None
+            try:  # package name before the 2024 rename
+                from nixtlats import NixtlaClient  # type: ignore[import]
+            except ImportError:
+                logger.warning("TimeGPT not available. Install with: pip install nixtla")
+                return None
 
         token = os.getenv("TIMEGPT_API_KEY")
         if not token:
@@ -355,8 +367,19 @@ class ElectricityForecaster:
 
 
 # ---------------------------------------------------------------------------
-# Helper
+# Helpers
 # ---------------------------------------------------------------------------
+
+
+def _hourly_profile(series: pd.Series, days: int = 7) -> dict[int, float]:
+    """Mean deviation of each hour-of-day from the daily mean, last *days* days."""
+    if not isinstance(series.index, pd.DatetimeIndex) or len(series) < 24:
+        return {}
+    recent = pd.to_numeric(series.iloc[-24 * days:], errors="coerce").dropna()
+    if len(recent) < 24:
+        return {}
+    dev = recent - recent.groupby(recent.index.date).transform("mean")
+    return {int(h): float(v) for h, v in dev.groupby(dev.index.hour).mean().items()}
 
 
 def _to_series(data: Union[pd.Series, pd.DataFrame]) -> Optional[pd.Series]:

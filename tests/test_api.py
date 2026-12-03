@@ -185,7 +185,7 @@ class TestLinearRegressionForecaster(unittest.TestCase):
     def test_fit_sets_attributes(self):
         self.model.fit(self.series)
         self.assertIsNotNone(self.model.feature_names_)
-        self.assertIsNotNone(self.model.last_trend_)
+        self.assertIsNone(self.model.last_trend_)  # trend is off by default
         self.assertIsNotNone(self.model.residual_std_)
 
     def test_forecast_df_correct_columns(self):
