@@ -38,20 +38,14 @@ effect.
 **3. A cold day costs more, but only in winter.** Norway heats largely
 with electricity: Oslo's zone uses twice as much power in winter as in
 summer. A winter day colder than the rest of its month pulls demand up in
-every zone (correlation −0.83) and price up in the south. In summer the
-price link disappears. Comparing each day with
-its own month's average (which removes the seasonal cycle and the 2026
-price jump):
-
-| Per 1 °C colder than the month's average | NO1 | NO2 | NO3 | NO4 | NO5 |
-|---|---:|---:|---:|---:|---:|
-| Price, winter (EUR/MWh) | +3.2 | +3.8 | +3.7 | +0.9 | +2.2 |
-| Price, summer (EUR/MWh) | −1.0 | −2.7 | −0.8 | +0.1 | −0.7 |
-| Coldest 10 % of winter days vs month average (EUR/MWh) | +24 | +17 | +28 | +10 | +13 |
-| Consumption, winter (MW) | +103 | +70 | +50 | +26 | +30 |
-| Consumption, summer (MW) | +30 | +22 | +19 | +17 | +8 |
+every zone (correlation −0.83) and price up in the south; the coldest 10 %
+of winter days cost up to 28 EUR/MWh more than their month's average. In
+summer the price link disappears. Each day is compared with its own month's
+average, which removes the seasonal cycle and the 2026 price jump.
 
 ![Winter vs summer temperature effect on price, NO1](outputs/temperature_by_season_NO1.png)
+
+![Temperature sensitivity by zone and season](outputs/temperature_sensitivity_zones.png)
 
 - Demand reacts everywhere, but price only where the grid is tight. The far
   north (NO4, Tromsø) is the coldest zone and its demand still rises on
@@ -63,8 +57,6 @@ price jump):
 - Cold, calm high-pressure days also bring little wind, so the winter slope
   mixes heating demand with weather that travels with it. It is an
   association, not a causal estimate.
-
-![Temperature sensitivity by zone and season](outputs/temperature_sensitivity_zones.png)
 
 **4. A simple model barely beats "same hour yesterday".** Rolling day-ahead
 backtest for NO2, December 2025 – November 2026 (365 days, 8 760 hours):
@@ -105,8 +97,6 @@ Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature
 
 `streamlit run app/main.py` opens an interactive version of the findings:
 
-![Dashboard: Norway's five price zones](docs/images/dashboard_zones.png)
-
 - **Five price zones**: prices per zone at daily, weekly or monthly resolution, and the gap
   between the dearest and cheapest zone.
 - **Reservoirs**: filling through the year against the 20-year range and median, back to 1995,
@@ -116,9 +106,7 @@ Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature
 - **Forecast backtest**: rerun the rolling backtest for any zone, window and feature set,
   then inspect a single week.
 
-| Temperature | Reservoirs |
-|---|---|
-| ![Dashboard: winter vs summer temperature effect](docs/images/dashboard_temperature.png) | ![Dashboard: reservoir filling against the 20-year range](docs/images/dashboard_reservoirs.png) |
+![Dashboard: reservoir filling against the 20-year range](docs/images/dashboard_reservoirs.png)
 
 The findings pages read the local caches in `data/`, so they need no API token once the
 fetch scripts have run.

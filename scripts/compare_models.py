@@ -113,9 +113,8 @@ def main() -> int:
     summary.to_csv(OUTPUT_DIR / f"backtest_{tag}_summary.csv")
     monthly.to_csv(OUTPUT_DIR / f"backtest_{tag}_monthly.csv")
     chart = OUTPUT_DIR / f"backtest_{tag}_monthly_mae.png"
-    # Keep the chart readable: baselines, the plain regression and the reservoir variant.
-    charted = [m for m in ("naive_daily", "naive_weekly", "moving_average", "linear_regression",
-                           "linear_regression_reservoir") if m in monthly.columns]
+    # Keep the chart to the point: the two baselines and the regression.
+    charted = [m for m in ("naive_daily", "naive_weekly", "linear_regression") if m in monthly.columns]
     backtest_monthly_mae(monthly, chart, zone, models=charted)
 
     days = results["delivery_day"].nunique()

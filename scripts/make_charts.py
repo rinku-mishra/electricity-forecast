@@ -78,8 +78,8 @@ def seasonal_charts(prices: dict[str, pd.Series], scatter_zone: str) -> None:
     tables = {}
     if all("load" in f for f in frames.values()):
         load_tbl = zone_sensitivities(frames, "load")
-        tables["Consumption, MW per °C colder"] = load_tbl
-    tables["Price, EUR/MWh per °C colder"] = price_tbl
+        tables["Consumption, MW"] = load_tbl
+    tables["Price, EUR/MWh"] = price_tbl
     out = pd.concat({k.split(",")[0].lower(): v for k, v in tables.items()}, names=["measure"])
     out.round(3).to_csv(OUTPUT_DIR / "temperature_sensitivity.csv")
     labels = {z: z.replace("_", "") + " " + NORWAY_ZONE_NAMES[z].split(" ", 1)[1].split(" (")[0]
