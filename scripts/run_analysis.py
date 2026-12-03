@@ -13,7 +13,7 @@ Usage
     python scripts/run_analysis.py
 
     # Custom country and history window
-    python scripts/run_analysis.py --country DE --days 14
+    python scripts/run_analysis.py --country DE_LU --days 14
 
     # Prices only, 24-hour forecast
     python scripts/run_analysis.py --country ES --days 7 --no-load --forecast-hours 24

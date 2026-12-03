@@ -23,43 +23,83 @@ from __future__ import annotations
 DEFAULT_TIMEZONE: str = "Europe/Brussels"
 
 # ---------------------------------------------------------------------------
-# Country / area codes supported by the day-ahead price endpoint
+# Bidding zones supported by the day-ahead price endpoint
 # ---------------------------------------------------------------------------
 
-#: Two-letter area codes accepted by ``EntsoePandasClient.query_day_ahead_prices``.
-#: Source: https://transparency.entsoe.eu/content/static_content/Static%20content/
-#:         web%20api/Guide.html#_areas
+#: Norwegian bidding zones (elspot areas). Prices are set per zone; the
+#: country-level code "NO" returns no day-ahead data.
+NORWAY_ZONES: list[str] = ["NO_1", "NO_2", "NO_3", "NO_4", "NO_5"]
+
+#: Human-readable names for the Norwegian zones (by main city / region).
+NORWAY_ZONE_NAMES: dict[str, str] = {
+    "NO_1": "NO1 Oslo (East)",
+    "NO_2": "NO2 Kristiansand (South-West)",
+    "NO_3": "NO3 Trondheim (Central)",
+    "NO_4": "NO4 Tromsø (North)",
+    "NO_5": "NO5 Bergen (West)",
+}
+
+#: Bidding-zone codes accepted by ``EntsoePandasClient.query_day_ahead_prices``.
+#: Day-ahead prices are published per *bidding zone*, not per country, so
+#: countries split into several zones (NO, SE, DK, IT) are listed by zone and
+#: Germany uses the joint DE-LU zone. Country codes such as "DE", "NO", "SE",
+#: "DK" and "IT" return ``NoMatchingDataError``. Great Britain left the
+#: ENTSO-E day-ahead coupling after Brexit and is not available.
+#: Source: entsoe-py ``entsoe.mappings.Area``.
 SUPPORTED_COUNTRIES: list[str] = [
     "AT",  # Austria
     "BE",  # Belgium
     "BG",  # Bulgaria
-    "HR",  # Croatia
+    "CH",  # Switzerland
     "CZ",  # Czech Republic
-    "DE",  # Germany
+    "DE_LU",  # Germany + Luxembourg
+    "DK_1",  # Denmark West
+    "DK_2",  # Denmark East
     "EE",  # Estonia
     "ES",  # Spain
     "FI",  # Finland
     "FR",  # France
     "GR",  # Greece
+    "HR",  # Croatia
     "HU",  # Hungary
-    "IE",  # Ireland
-    "IT",  # Italy
+    "IE_SEM",  # Ireland (Single Electricity Market)
+    "IT_NORD",  # Italy North
+    "IT_CNOR",  # Italy Centre-North
+    "IT_CSUD",  # Italy Centre-South
+    "IT_SUD",  # Italy South
+    "IT_SICI",  # Italy Sicily
+    "IT_SARD",  # Italy Sardinia
     "LT",  # Lithuania
     "LV",  # Latvia
     "NL",  # Netherlands
-    "NO",  # Norway
+    *NORWAY_ZONES,  # Norway
     "PL",  # Poland
     "PT",  # Portugal
     "RO",  # Romania
     "RS",  # Serbia
-    "SE",  # Sweden
+    "SE_1",  # Sweden Luleå
+    "SE_2",  # Sweden Sundsvall
+    "SE_3",  # Sweden Stockholm
+    "SE_4",  # Sweden Malmö
     "SI",  # Slovenia
     "SK",  # Slovakia
-    "UK",  # United Kingdom
 ]
 
 #: Country used when none is specified.
 DEFAULT_COUNTRY: str = "FR"
+
+# ---------------------------------------------------------------------------
+# Local data cache
+# ---------------------------------------------------------------------------
+
+#: Directory (relative to the project root) holding cached parquet files.
+DATA_DIR_NAME: str = "data"
+
+#: First date of the long price history cache.
+HISTORY_START: str = "2023-01-01"
+
+#: Timezone used for Norwegian delivery days (same offsets as Brussels).
+NORWAY_TIMEZONE: str = "Europe/Oslo"
 
 # ---------------------------------------------------------------------------
 # API retry policy

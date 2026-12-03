@@ -171,6 +171,41 @@ def _ensure_tz(ts: Union[pd.Timestamp, datetime, str], tz: str = DEFAULT_TIMEZON
     return ts.tz_localize(tz) if ts.tz is None else ts.tz_convert(tz)
 
 
+def to_hourly(data: Union[pd.Series, pd.DataFrame]) -> Union[pd.Series, pd.DataFrame]:
+    """
+    Aggregate sub-hourly data to hourly means; hourly data is returned as is.
+
+    Since the SDAC go-live of 1 October 2025 the day-ahead market clears in
+    15-minute steps, so ENTSO-E returns mixed resolution for windows that
+    span that date (hourly before, 15-minute after).  Lag features and
+    hour-based baselines assume one value per hour, so everything is
+    normalised here.  The hourly value is the mean of the quarter-hours,
+    which is how hourly reference prices are published.
+    """
+    if len(data) < 2:
+        return data
+    steps = data.index.to_series().diff().dropna()
+    if (steps >= pd.Timedelta(hours=1)).all():
+        return data
+    # Resample in UTC so that DST transitions produce exactly one bin per hour.
+    tz = data.index.tz
+    utc = data.tz_convert("UTC") if tz is not None else data
+    hourly = utc.resample("h").mean().dropna(how="all")
+    return hourly.tz_convert(tz) if tz is not None else hourly
+
+
+def _infer_freq(index: pd.Index) -> Optional[str]:
+    """``pd.infer_freq`` returning a string on both pandas 2.x and 3.x+."""
+    if len(index) < 3:
+        return None
+    try:
+        with pd.option_context("future.infer_freq_returns_offset", True):
+            off = pd.infer_freq(index)
+    except (KeyError, pd.errors.OptionError):  # option unknown on older pandas
+        off = pd.infer_freq(index)
+    return getattr(off, "freqstr", off)
+
+
 def _series_to_df(series: pd.Series) -> pd.DataFrame:
     """Wrap a Series in a one-column DataFrame with column name ``"value"``."""
     return series.to_frame(name="value")
@@ -289,6 +324,7 @@ class EntsoeDataExplorer:
         start: Optional[Union[datetime, pd.Timestamp, str]] = None,
         end: Optional[Union[datetime, pd.Timestamp, str]] = None,
         include_raw: bool = False,
+        hourly: bool = True,
     ) -> DataStructureInfo:
         """
         Fetch day-ahead electricity prices for *country_code*.
@@ -296,7 +332,7 @@ class EntsoeDataExplorer:
         Parameters
         ----------
         country_code : str
-            Two-letter area code (e.g. ``"FR"``, ``"DE"``).
+            Bidding-zone code (e.g. ``"FR"``, ``"DE_LU"``, ``"NO_2"``).
         start : datetime-like | None
             Start of the query window (inclusive). Defaults to 8 days ago.
         end : datetime-like | None
@@ -306,6 +342,9 @@ class EntsoeDataExplorer:
         include_raw : bool
             When ``True``, the full ``pd.Series`` / ``pd.DataFrame`` is
             stored in ``DataStructureInfo.raw``.  Required for charting.
+        hourly : bool
+            Aggregate 15-minute prices (from October 2025) to hourly means
+            (default ``True``).  All models in this package assume hourly data.
 
         Returns
         -------
@@ -327,15 +366,15 @@ class EntsoeDataExplorer:
             end_ts - timedelta(days=1)
         )
 
-        # Snap to midnight / end of day to get complete hourly series
-        start_ts = start_ts.replace(hour=0, minute=0, second=0, microsecond=0)
-        end_ts = end_ts.replace(hour=23, minute=0, second=0, microsecond=0)
+        # Snap to whole delivery days: [start 00:00, day after end 00:00).
+        # ENTSO-E treats the end as inclusive, so the result is trimmed below.
+        start_ts = start_ts.normalize()
+        end_excl = end_ts.normalize() + pd.DateOffset(days=1)
+        end_ts = end_excl - pd.Timedelta(hours=1)
 
         try:
-            data = self._retry(
-                lambda: self._client.query_day_ahead_prices(
-                    country_code, start=start_ts, end=end_ts
-                )
+            data = self.fetch_price_series(
+                country_code, start=start_ts, end=end_excl, hourly=hourly
             )
         except NoMatchingDataError as exc:
             logger.warning("No matching data for %s: %s", country_code, exc)
@@ -347,6 +386,43 @@ class EntsoeDataExplorer:
             return _build_error_info(country_code, start_ts, end_ts, str(exc))
 
         return self._inspect(data, country_code, start_ts, end_ts, include_raw=include_raw)
+
+    def fetch_price_series(
+        self,
+        country_code: str,
+        start: Union[datetime, pd.Timestamp, str],
+        end: Union[datetime, pd.Timestamp, str],
+        hourly: bool = True,
+    ) -> pd.Series:
+        """
+        Return day-ahead prices for the half-open window ``[start, end)``.
+
+        Unlike :meth:`fetch_day_ahead_prices`, this returns the price series
+        itself and lets API errors (including ``NoMatchingDataError``)
+        propagate, which suits bulk downloads that handle errors per chunk.
+
+        Parameters
+        ----------
+        country_code : str
+            Bidding-zone code (e.g. ``"NO_2"``).
+        start, end : datetime-like
+            Window bounds; naive values are localised to the client timezone.
+        hourly : bool
+            Aggregate sub-hourly prices to hourly means (default ``True``).
+        """
+        start_ts = _ensure_tz(start, self._tz)
+        end_ts = _ensure_tz(end, self._tz)
+        data = self._retry(
+            lambda: self._client.query_day_ahead_prices(
+                country_code.upper(), start=start_ts, end=end_ts
+            )
+        )
+        if isinstance(data, pd.DataFrame):
+            data = data.iloc[:, 0]
+        data = data.sort_index()
+        data = data[(data.index >= start_ts) & (data.index < end_ts)]
+        data = data[~data.index.duplicated(keep="last")]
+        return to_hourly(data) if hourly else data
 
     # ------------------------------------------------------------------
     # Internal inspection helper
@@ -372,7 +448,7 @@ class EntsoeDataExplorer:
             head = _series_to_df(data.head(10))
             tail = _series_to_df(data.tail(10))
             stats = _compute_stats(data) if count > 0 else {}
-            freq = pd.infer_freq(data.index) if count >= 3 else None
+            freq = _infer_freq(data.index)
             return DataStructureInfo(
                 success=True,
                 country_code=country_code,
@@ -400,7 +476,7 @@ class EntsoeDataExplorer:
             stats: dict[str, float] = {}
             if len(first_col) and pd.api.types.is_numeric_dtype(first_col):
                 stats = _compute_stats(first_col)
-            freq = pd.infer_freq(data.index) if count >= 3 else None
+            freq = _infer_freq(data.index)
             return DataStructureInfo(
                 success=True,
                 country_code=country_code,
@@ -453,7 +529,7 @@ def run_cli() -> None:
         python -m electricity_forecast.data.entsoe_client
 
         # Fetch Germany, ending 14 days ago, 3-day span, verbose
-        python -m electricity_forecast.data.entsoe_client -c DE --days-ago-end 14 --days-span 3 -v
+        python -m electricity_forecast.data.entsoe_client -c DE_LU --days-ago-end 14 --days-span 3 -v
     """
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
