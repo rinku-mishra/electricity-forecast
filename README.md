@@ -105,6 +105,8 @@ Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature
 
 `streamlit run app/main.py` opens an interactive version of the findings:
 
+![Dashboard: Norway's five price zones](docs/images/dashboard_zones.png)
+
 - **Five price zones**: prices per zone at daily, weekly or monthly resolution, and the gap
   between the dearest and cheapest zone.
 - **Reservoirs**: filling through the year against the 20-year range and median, back to 1995,
@@ -113,6 +115,10 @@ Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature
   winter day by day.
 - **Forecast backtest**: rerun the rolling backtest for any zone, window and feature set,
   then inspect a single week.
+
+| Temperature | Reservoirs |
+|---|---|
+| ![Dashboard: winter vs summer temperature effect](docs/images/dashboard_temperature.png) | ![Dashboard: reservoir filling against the 20-year range](docs/images/dashboard_reservoirs.png) |
 
 The findings pages read the local caches in `data/`, so they need no API token once the
 fetch scripts have run.

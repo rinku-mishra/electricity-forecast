@@ -105,3 +105,6 @@ data/raw/
 !outputs/temperature_by_season_NO1.png
 !outputs/temperature_sensitivity_zones.png
 !outputs/temperature_sensitivity.csv
+
+# README screenshots of the dashboard
+!docs/images/*.png

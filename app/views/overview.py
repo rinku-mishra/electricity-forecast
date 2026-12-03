@@ -34,8 +34,8 @@ for col, z in zip(cols, zones):
     col.metric(short(z), f"{now:.0f} €/MWh", delta=delta, delta_color="inverse")
 
 # ── Controls (one row above the charts) ─────────────────────────────────────
-c1, c2, c3 = st.columns([5, 2, 3])
-chosen = c1.multiselect("Zones", zones, default=zones, format_func=short)
+c1, c2, c3 = st.columns([4, 3, 3])
+chosen = c1.multiselect("Zones", zones, default=zones, format_func=lambda z: z.replace("_", ""))
 res = c2.segmented_control("Resolution", ["Daily", "Weekly", "Monthly"], default="Weekly")
 years = sorted(df.index.year.unique())
 y0, y1 = c3.select_slider("Years", options=years, value=(years[0], years[-1]))

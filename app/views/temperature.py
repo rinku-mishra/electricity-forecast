@@ -63,7 +63,7 @@ c[2].metric("Coldest 10 % of winter days", f"{tbl.loc['winter', 'cold_premium']:
             help="Average deviation from their month's mean")
 
 # ── Scatter: winter | summer ────────────────────────────────────────────────
-fig = make_subplots(rows=1, cols=2, shared_yaxes=True, shared_xaxes=True, horizontal_spacing=0.04,
+fig = make_subplots(rows=1, cols=2, shared_yaxes=True, shared_xaxes="all", horizontal_spacing=0.04,
                     subplot_titles=("Winter (Dec–Feb)", "Summer (Jun–Aug)"))
 for i, season in enumerate(("winter", "summer"), start=1):
     x = d[d["season"] == season]
