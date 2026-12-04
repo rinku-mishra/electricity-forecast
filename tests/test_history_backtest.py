@@ -1,12 +1,4 @@
-"""
-tests/test_history_backtest.py
-===============================
-Unit tests for the price-history cache, hourly aggregation, the recursive
-linear-regression forecast and the rolling backtest.  No API calls.
-
-``TestCachedHistory`` additionally validates any parquet caches present in
-``data/`` (skipped when none have been fetched yet).
-"""
+"""Tests for the price cache, hourly aggregation, regression and backtest."""
 
 from __future__ import annotations
 

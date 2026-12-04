@@ -1,17 +1,4 @@
-"""
-app/pages/01_Data_Explorer.py – ENTSO-E Data Explorer Page
-============================================================
-Streamlit page: fetch day-ahead electricity prices, inspect data
-structure, view statistics, plot the price series, and run a quick
-moving-average forecast.
-
-Performance notes
------------------
-* API calls are cached with ``@st.cache_data(ttl=300)`` (5 min).
-  Re-fetching the same country/date range within that window is instant.
-* The ``EntsoeDataExplorer`` client object is cached as a resource
-  (``@st.cache_resource``) so we do not re-create it on every re-render.
-"""
+"""Live data explorer: fetch and inspect ENTSO-E prices (needs a token)."""
 
 from __future__ import annotations
 
@@ -19,7 +6,6 @@ import os
 import sys
 from datetime import timedelta
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -39,7 +25,6 @@ from electricity_forecast.config import (
 )
 from electricity_forecast.data import DataStructureInfo, EntsoeDataExplorer
 
-# ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Data Explorer · Electricity Forecast",
     page_icon="📊",
@@ -47,7 +32,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ── Shared CSS (duplicated so the page works standalone too) ─────────────────
 st.markdown(
     """
 <style>
@@ -66,19 +50,9 @@ st.markdown(
 )
 
 
-# ---------------------------------------------------------------------------
-# Cached helpers
-# ---------------------------------------------------------------------------
-
-
 @st.cache_resource
 def _get_explorer() -> EntsoeDataExplorer | None:
-    """
-    Return a cached ``EntsoeDataExplorer`` instance.
-
-    Cached as a *resource* (singleton per session) so we avoid
-    re-initialising the client on every widget interaction.
-    """
+    """Return a cached ``EntsoeDataExplorer`` instance."""
     token = os.getenv("ENTSOE_API_TOKEN")
     if not token:
         return None
@@ -95,12 +69,7 @@ def _fetch_prices(
     end_str: str,
     include_raw: bool,
 ) -> DataStructureInfo:
-    """
-    Cached wrapper around ``EntsoeDataExplorer.fetch_day_ahead_prices``.
-
-    Parameters are strings (not Timestamps) so Streamlit can hash them
-    reliably across re-renders.
-    """
+    """Cached wrapper around ``EntsoeDataExplorer.fetch_day_ahead_prices``."""
     explorer = _get_explorer()
     if explorer is None:
         # Return a failed DataStructureInfo without raw data
@@ -113,11 +82,6 @@ def _fetch_prices(
     return explorer.fetch_day_ahead_prices(
         country, start=start, end=end, include_raw=include_raw
     )
-
-
-# ---------------------------------------------------------------------------
-# Render helpers
-# ---------------------------------------------------------------------------
 
 
 def _render_sidebar() -> tuple[str, int, int, bool]:
@@ -324,11 +288,6 @@ def _render_forecast(info: DataStructureInfo) -> None:
             st.dataframe(forecast.round(2), width="stretch")
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-
 def main() -> None:
     st.title("📊 Data Explorer")
     st.caption(
@@ -342,7 +301,6 @@ def main() -> None:
         st.info("Configure `ENTSOE_API_TOKEN` in `.env` to use the dashboard.")
         return
 
-    # ── Fetch button ─────────────────────────────────────────────────────────
     if st.sidebar.button("🔍 Fetch prices", type="primary", width="stretch"):
         end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=days_ago_end)
         start = end - timedelta(days=days_span)
@@ -355,7 +313,6 @@ def main() -> None:
             )
         st.session_state["explorer_result"] = result
 
-    # ── Results ───────────────────────────────────────────────────────────────
     if "explorer_result" not in st.session_state:
         st.info("Choose a country and date range in the sidebar, then click **Fetch prices**.")
         return

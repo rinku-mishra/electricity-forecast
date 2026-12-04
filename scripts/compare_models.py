@@ -1,39 +1,4 @@
-"""
-scripts/compare_models.py
-==========================
-Rolling day-ahead backtest of the forecast models against naive baselines.
-
-Replaces the earlier single 48-hour holdout, whose error was one sample
-and mostly noise.  For every delivery day in the test window the forecast
-is issued at noon the day before, using only prices known at that time;
-models are refitted every day (see ``electricity_forecast.backtest``).
-
-Models compared
----------------
-* Same hour yesterday / same hour last week (naive baselines)
-* Moving average (``ElectricityForecaster``)
-* Linear regression (``LinearRegressionForecaster``, 56-day window)
-* Linear regression + reservoir (``--with-reservoir``; needs the NVE cache)
-* Linear regression + temperature (``--with-temperature``; needs the
-  temperature cache from fetch_fundamentals), in two forms:
-  - the last observed daily temperature (D-2), which is all a forecaster has
-    without a weather forecast;
-  - heating degrees of the delivery day itself, standing in for a perfect
-    day-ahead weather forecast (an upper bound, labelled as such).
-
-Outputs (in ``outputs/``)
--------------------------
-* ``backtest_<ZONE>_hourly.csv``   – every forecast and actual
-* ``backtest_<ZONE>_summary.csv``  – MAE, RMSE, spike-hour MAE, skill, worst month
-* ``backtest_<ZONE>_monthly.csv``  – MAE by month
-* ``backtest_<ZONE>_monthly_mae.png`` – model-versus-baseline chart
-
-Usage
------
-    python scripts/fetch_history.py --zones NO_2        # once
-    python scripts/compare_models.py                    # NO_2, last 12 full months
-    python scripts/compare_models.py --zone NO_1 --start 2025-01-01 --end 2026-01-01
-"""
+"""Rolling day-ahead backtest of the models against naive baselines."""
 
 from __future__ import annotations
 

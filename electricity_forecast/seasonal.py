@@ -1,22 +1,8 @@
 """
-electricity_forecast.seasonal
-==============================
-How strongly temperature moves consumption and price, winter vs summer.
+Winter vs summer temperature sensitivity of price and load.
 
-Method
-------
-Daily means of price, load and temperature are compared **within each
-calendar month**: every value is taken as its deviation from that month's
-average.  This removes the seasonal cycle and the large year-to-year price
-level shifts (2026 prices were roughly double 2025's), so what remains is
-the question "on a day colder than the rest of its month, was power dearer?"
-A day-of-week term absorbs the weekend dip in demand.
-
-The slope from ``value_dev ~ temp_dev + day-of-week`` is reported per zone
-and season (winter = Dec–Feb, summer = Jun–Aug), in units per °C.  It is a
-descriptive association: cold days are also often calm, high-pressure days
-with little wind, so the price slope mixes the heating effect with weather
-that travels with it.
+Values are compared within each calendar month, so seasonal cycles and year-to-year
+price levels drop out. The slopes are associations, not causal effects.
 """
 
 from __future__ import annotations
@@ -35,9 +21,6 @@ def daily_frame(prices: pd.Series, temperature: pd.Series,
     """
     Daily table with ``price``, ``temp`` (and ``load``) on local calendar days,
     plus ``season`` and within-month deviations ``*_dev``.
-
-    *prices* / *load* are hourly with a tz-aware index; *temperature* is
-    daily on naive local dates.
     """
     cols = {"price": _daily_mean(prices), "temp": temperature.astype(float)}
     if load is not None:
@@ -51,13 +34,7 @@ def daily_frame(prices: pd.Series, temperature: pd.Series,
 
 
 def sensitivity(daily: pd.DataFrame, value: str = "price") -> pd.DataFrame:
-    """
-    Per-season slope of *value* on temperature (units per °C).
-
-    Returns rows ``winter`` and ``summer`` with ``slope``, ``r`` (correlation
-    of the deviations), ``n_days``, ``mean_temp`` and ``cold_premium`` (mean
-    deviation on the coldest 10 % of days relative to their month).
-    """
+    """Per-season slope of *value* on temperature (units per °C)."""
     rows = {}
     for season in ("winter", "summer"):
         x = daily[daily["season"] == season]

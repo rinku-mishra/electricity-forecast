@@ -1,30 +1,13 @@
-"""
-electricity_forecast.config
-============================
-Centralised project-wide constants and default settings.
-
-All tunable parameters live here so that the rest of the codebase
-can stay free of magic strings and numbers.
-
-Developer note
---------------
-Runtime secrets (API tokens, etc.) must **never** be added here;
-use environment variables or a `.env` file instead.
-"""
+"""Zones, timezones and defaults."""
 
 from __future__ import annotations
 
-# ---------------------------------------------------------------------------
-# Timezone
-# ---------------------------------------------------------------------------
 
 #: ENTSO-E publishes all timestamps in Central European Time (CET/CEST).
 #: We normalise everything to this tz internally.
 DEFAULT_TIMEZONE: str = "Europe/Brussels"
 
-# ---------------------------------------------------------------------------
 # Bidding zones supported by the day-ahead price endpoint
-# ---------------------------------------------------------------------------
 
 #: Norwegian bidding zones (elspot areas). Prices are set per zone; the
 #: country-level code "NO" returns no day-ahead data.
@@ -88,9 +71,6 @@ SUPPORTED_COUNTRIES: list[str] = [
 #: Country used when none is specified.
 DEFAULT_COUNTRY: str = "FR"
 
-# ---------------------------------------------------------------------------
-# Local data cache
-# ---------------------------------------------------------------------------
 
 #: Directory (relative to the project root) holding cached parquet files.
 DATA_DIR_NAME: str = "data"
@@ -101,9 +81,6 @@ HISTORY_START: str = "2023-01-01"
 #: Timezone used for Norwegian delivery days (same offsets as Brussels).
 NORWAY_TIMEZONE: str = "Europe/Oslo"
 
-# ---------------------------------------------------------------------------
-# API retry policy
-# ---------------------------------------------------------------------------
 
 #: How many times to retry a failed API call before giving up.
 DEFAULT_RETRY_COUNT: int = 3
@@ -115,9 +92,6 @@ DEFAULT_RETRY_DELAY: float = 2.0
 #: HTTP error codes that are considered transient and worth retrying.
 RETRYABLE_HTTP_CODES: tuple[str, ...] = ("502", "503", "504")
 
-# ---------------------------------------------------------------------------
-# Forecasting defaults
-# ---------------------------------------------------------------------------
 
 #: Default number of hourly periods to forecast ahead.
 DEFAULT_FORECAST_PERIODS: int = 48
@@ -128,9 +102,6 @@ CONFIDENCE_Z_95: float = 1.96
 #: Default z-score multiplier for 90 % confidence intervals.
 CONFIDENCE_Z_90: float = 1.645
 
-# ---------------------------------------------------------------------------
-# Dashboard / UI
-# ---------------------------------------------------------------------------
 
 #: Plotly colour palette used consistently across all charts.
 CHART_COLOURS: list[str] = [

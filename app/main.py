@@ -1,15 +1,4 @@
-"""
-app/main.py – Norway power prices dashboard
-=============================================
-Launch from the project root:
-
-    streamlit run app/main.py
-
-Findings pages read the local caches in ``data/`` (fill them with
-``scripts/fetch_history.py`` and ``scripts/fetch_fundamentals.py --with-load``)
-and need no API token. The live tools query ENTSO-E directly and need
-``ENTSOE_API_TOKEN`` in ``.env``.
-"""
+"""Dashboard entry point: `streamlit run app/main.py`."""
 
 from __future__ import annotations
 

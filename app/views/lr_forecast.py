@@ -1,24 +1,4 @@
-"""
-app/pages/02_LR_Forecast.py – Linear Regression Forecast Page
-==============================================================
-Streamlit page: fetch ENTSO-E time series, train a Linear Regression
-model with time-series feature engineering, and display the forecast
-with confidence intervals.
-
-Model features
---------------
-* Trend (integer time index)
-* Hour-of-day encoded as sin/cos (cyclic)
-* Day-of-week
-* Lag-24 h (same hour, previous day)
-* Lag-168 h (same hour, previous week)
-
-Cached API calls
-----------------
-``@st.cache_data(ttl=300)`` means ENTSO-E is queried at most once per
-5 minutes for the same country + date range, making sidebar interactions
-near-instant after the first fetch.
-"""
+"""Linear-regression forecast on live ENTSO-E data (needs a token)."""
 
 from __future__ import annotations
 
@@ -26,7 +6,6 @@ import os
 import sys
 from datetime import timedelta
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -54,7 +33,6 @@ try:
 except ImportError:
     _CLIENT_AVAILABLE = False
 
-# ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="LR Forecast · Electricity Forecast",
     page_icon="📈",
@@ -79,11 +57,6 @@ st.markdown(
 )
 
 
-# ---------------------------------------------------------------------------
-# Cached helpers
-# ---------------------------------------------------------------------------
-
-
 @st.cache_resource
 def _get_explorer() -> "EntsoeDataExplorer | None":
     token = os.getenv("ENTSOE_API_TOKEN")
@@ -102,11 +75,7 @@ def _fetch_series(
     start_str: str,
     end_str: str,
 ) -> "pd.Series | None":
-    """
-    Fetch and cache a time series from ENTSO-E.
-
-    Returns a tz-aware ``pd.Series`` or ``None`` on failure.
-    """
+    """Fetch and cache a time series from ENTSO-E."""
     explorer = _get_explorer()
     if explorer is None:
         return None
@@ -132,11 +101,6 @@ def _fetch_series(
     return None
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-
 def main() -> None:
     st.title("📈 Linear Regression Forecast")
     st.caption(
@@ -144,7 +108,6 @@ def main() -> None:
         "time-series features, and forecast up to 7 days ahead."
     )
 
-    # ── Token check ──────────────────────────────────────────────────────────
     token = os.getenv("ENTSOE_API_TOKEN")
     if not token:
         st.sidebar.markdown('<span class="status-err">❌ Token not set</span>', unsafe_allow_html=True)
@@ -152,7 +115,6 @@ def main() -> None:
         return
     st.sidebar.markdown('<span class="status-ok">✓ Token configured</span>', unsafe_allow_html=True)
 
-    # ── Sidebar controls ─────────────────────────────────────────────────────
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Query & model")
     country = st.sidebar.selectbox(
@@ -178,7 +140,6 @@ def main() -> None:
 
     y_label = "Price (€/MWh)" if data_type == "Day-ahead prices" else "Load (MW)"
 
-    # ── Fetch button ─────────────────────────────────────────────────────────
     if st.sidebar.button("🚀 Fetch & forecast", type="primary", width="stretch"):
         end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
         start = end - timedelta(days=days_back)
@@ -199,7 +160,6 @@ def main() -> None:
             st.session_state["lr_y_label"] = y_label
             st.session_state["lr_forecast_hours"] = forecast_hours
 
-    # ── Guard: no data yet ───────────────────────────────────────────────────
     if st.session_state.get("lr_error"):
         st.error(st.session_state["lr_error"])
         return
@@ -207,7 +167,6 @@ def main() -> None:
         st.info("Choose parameters in the sidebar and click **Fetch & forecast**.")
         return
 
-    # ── Retrieve state ───────────────────────────────────────────────────────
     series: pd.Series = st.session_state["lr_series"]
     country_label: str = st.session_state.get("lr_country", "??")
     y_label_state: str = st.session_state.get("lr_y_label", y_label)
@@ -215,7 +174,6 @@ def main() -> None:
 
     st.success(f"✓ Loaded **{len(series)}** hourly points for **{country_label}**.")
 
-    # ── Train model ──────────────────────────────────────────────────────────
     try:
         with st.spinner("Training Linear Regression model…"):
             model = LinearRegressionForecaster(lag_hours=(24, 168))
@@ -225,7 +183,6 @@ def main() -> None:
         st.error(f"Model error: {exc}")
         return
 
-    # ── Metric tiles ─────────────────────────────────────────────────────────
     col1, col2, col3, col4 = st.columns(4)
     col1.metric("History points", len(series))
     col2.metric("Forecast horizon", f"{fh} h")
@@ -240,7 +197,6 @@ def main() -> None:
         delta=f"{series.iloc[-1] - series.iloc[-2]:.1f}" if len(series) > 1 else None,
     )
 
-    # ── Plot ─────────────────────────────────────────────────────────────────
     try:
         import plotly.graph_objects as go
     except ImportError:
@@ -286,7 +242,6 @@ def main() -> None:
     )
     st.plotly_chart(fig, width="stretch")
 
-    # ── Forecast table + download ─────────────────────────────────────────────
     with st.expander("Forecast table"):
         st.dataframe(fc_df.round(2), width="stretch")
         csv = fc_df.to_csv()
@@ -297,7 +252,6 @@ def main() -> None:
             mime="text/csv",
         )
 
-    # ── Model coefficients ────────────────────────────────────────────────────
     with st.expander("Model details"):
         if model.feature_names_ is not None:
             coef_df = pd.DataFrame(

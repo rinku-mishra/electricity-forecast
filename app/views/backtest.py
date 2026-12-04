@@ -67,7 +67,6 @@ models = model_columns(results)
 summary = summarise(results)
 labels = {m: MODEL_LABELS.get(m, m) for m in models}
 
-# ── Headline tiles ──────────────────────────────────────────────────────────
 best = summary["MAE"].idxmin()
 spike_best = summary["MAE_spikes"].idxmin()
 c = st.columns(3)
@@ -88,7 +87,6 @@ st.dataframe(table.style.format("{:.1f}").format("{:.0%}", subset=["Skill vs las
 st.caption(f"€/MWh. Top-5 % hours: actual price ≥ {summary.attrs['spike_threshold']:.0f} €/MWh. "
            "Skill = 1 − MAE / MAE(same hour last week).")
 
-# ── Monthly error ───────────────────────────────────────────────────────────
 st.subheader("Error by month")
 monthly = monthly_mae(results)
 fig = go.Figure()
@@ -104,7 +102,6 @@ if len(seasonal_mae(results)) > 1:
     st.caption("Mean absolute error by season, €/MWh")
     st.dataframe(seasons.style.format("{:.1f}"), width="stretch")
 
-# ── One week up close ───────────────────────────────────────────────────────
 st.subheader("One week up close")
 days = sorted(results["delivery_day"].unique())
 week_start = st.select_slider("Week starting", options=days[: max(1, len(days) - 6)],

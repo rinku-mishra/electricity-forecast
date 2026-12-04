@@ -1,27 +1,7 @@
 """
-electricity_forecast.data.frost
-================================
-Daily mean air temperature from the MET Norway Frost API.
+Daily mean temperature from MET Norway Frost (needs FROST_CLIENT_ID).
 
-Requires a free client ID (register at https://frost.met.no/auth/requestCredentials.html)
-in the ``FROST_CLIENT_ID`` environment variable.
-
-Stations
---------
-``ZONE_STATIONS`` maps each price zone to one representative station
-(the airport of the zone's main city).  Check or change them in the Frost
-sources browser: https://seklima.met.no/stations/
-
-Availability
-------------
-An observed daily mean for day *d* is only complete after the day ends, so
-:func:`temperature_feature` indexes each value by ``d + 1 day 06:00`` local
-time.  A forecast issued at noon on D-1 therefore sees temperatures up to
-D-2.  (Analysts would use a weather *forecast* for D; archived forecasts are
-not in Frost, so the observed lag is the honest stand-in.)
-
-Status: written against the documented Frost v0 response format; not yet run
-against the live API (no client ID was available).
+Observed values are indexed by when they are available (day + 1, 06:00), not the day they describe.
 """
 
 from __future__ import annotations
@@ -57,11 +37,7 @@ def fetch_daily_temperature(
     client_id: Optional[str] = None,
     timeout: float = 60.0,
 ) -> pd.Series:
-    """
-    Daily mean temperature (°C) for *station* over ``[start, end)``.
-
-    Requests one calendar year at a time (Frost limits response size).
-    """
+    """Daily mean temperature (°C) for *station* over ``[start, end)``."""
     client_id = client_id or os.getenv("FROST_CLIENT_ID")
     if not client_id:
         raise ValueError("FROST_CLIENT_ID is not set. Register at "

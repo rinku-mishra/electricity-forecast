@@ -1,34 +1,4 @@
-"""
-scripts/run_analysis.py
-========================
-CLI script: fetch ENTSO-E data for a country, print statistics, and
-save matplotlib forecast plots to the ``outputs/`` directory.
-
-This is the script-equivalent of the Data Explorer dashboard page,
-suitable for running in automated pipelines or cron jobs.
-
-Usage
------
-    # Defaults: France, last 7 days of prices + load, 48-hour forecast
-    python scripts/run_analysis.py
-
-    # Custom country and history window
-    python scripts/run_analysis.py --country DE_LU --days 14
-
-    # Prices only, 24-hour forecast
-    python scripts/run_analysis.py --country ES --days 7 --no-load --forecast-hours 24
-
-Requirements
-------------
-ENTSOE_API_TOKEN must be set in the environment or in a ``.env`` file
-at the project root.
-
-Output
-------
-Plots are saved to ``outputs/`` (created if it does not exist):
-  * ``outputs/<CC>_prices_forecast.png``
-  * ``outputs/<CC>_load_analysis.png``   (when --no-load is not set)
-"""
+"""Quick look at recent prices for one zone."""
 
 from __future__ import annotations
 
@@ -39,7 +9,6 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
@@ -55,7 +24,6 @@ load_dotenv()
 from electricity_forecast.config import DEFAULT_COUNTRY, DEFAULT_TIMEZONE
 from electricity_forecast.models import ElectricityForecaster
 
-# ── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-8s  %(message)s",
@@ -63,7 +31,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ── Output directory ─────────────────────────────────────────────────────────
 OUTPUT_DIR = _PROJECT_ROOT / "outputs"
 
 
@@ -76,23 +43,7 @@ def plot_prices(
     forecast: pd.DataFrame,
     country: str,
 ) -> Path:
-    """
-    Plot historical prices + moving-average forecast and save to disk.
-
-    Parameters
-    ----------
-    prices : pd.Series
-        Historical day-ahead price series.
-    forecast : pd.DataFrame
-        DataFrame with ``forecast``, ``lower_bound``, ``upper_bound`` columns.
-    country : str
-        Two-letter country code (used for title and filename).
-
-    Returns
-    -------
-    Path
-        Absolute path of the saved PNG file.
-    """
+    """Plot historical prices + moving-average forecast and save to disk."""
     fig, ax = plt.subplots(figsize=(16, 8))
     ax.plot(prices.index, prices.values, label="Historical prices",
             linewidth=2, color="#2E86AB", alpha=0.85)
@@ -125,21 +76,7 @@ def plot_load(
     forecast: pd.DataFrame,
     country: str,
 ) -> Path:
-    """
-    Plot load forecast + hourly pattern analysis and save to disk.
-
-    Parameters
-    ----------
-    load : pd.Series
-        Historical load series.
-    forecast : pd.DataFrame
-        DataFrame with ``forecast``, ``lower_bound``, ``upper_bound``.
-    country : str
-
-    Returns
-    -------
-    Path
-    """
+    """Plot load forecast + hourly pattern analysis and save to disk."""
     load_values = np.asarray(load).ravel()
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(16, 10))
 
@@ -177,20 +114,7 @@ def plot_load(
 
 
 def run(country: str, days: int, forecast_hours: int, fetch_load: bool) -> None:
-    """
-    Main analysis routine.
-
-    Parameters
-    ----------
-    country : str
-        Two-letter ENTSO-E country code.
-    days : int
-        Number of days of historical data to fetch.
-    forecast_hours : int
-        Number of hours to forecast.
-    fetch_load : bool
-        Whether to also fetch and plot load forecast.
-    """
+    """Main analysis routine."""
     _ensure_output_dir()
 
     token = os.getenv("ENTSOE_API_TOKEN")
@@ -204,7 +128,6 @@ def run(country: str, days: int, forecast_hours: int, fetch_load: bool) -> None:
 
     forecaster = ElectricityForecaster(api_token=token)
 
-    # ── Prices ────────────────────────────────────────────────────────────────
     end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
     start = end - timedelta(days=days)
     logger.info("Fetching day-ahead prices (%s → %s)…", start.date(), end.date())
@@ -225,7 +148,6 @@ def run(country: str, days: int, forecast_hours: int, fetch_load: bool) -> None:
     else:
         logger.warning("No price data available.")
 
-    # ── Load ──────────────────────────────────────────────────────────────────
     if fetch_load:
         logger.info("Fetching load forecast (%s → %s)…", start.date(), end.date())
         load = forecaster.fetch_load_forecast(country, start=start, end=end)

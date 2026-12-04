@@ -1,12 +1,4 @@
-"""
-electricity_forecast.data.consumption
-======================================
-Actual total load (consumption, MW) per bidding zone from ENTSO-E,
-cached as hourly means in ``data/load_<ZONE>.parquet``.
-
-ENTSO-E serves load in 15-minute steps for the Norwegian zones and limits a
-request to one year, so the history is fetched one calendar year at a time.
-"""
+"""ENTSO-E actual load per zone, cached as hourly means."""
 
 from __future__ import annotations
 

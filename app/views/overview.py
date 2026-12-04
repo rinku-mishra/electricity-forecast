@@ -18,7 +18,6 @@ st.markdown(
     f"Hourly day-ahead prices, {data_coverage()}."
 )
 
-# ── Headline tiles: last complete month vs a year earlier ───────────────────
 monthly = df.resample("MS").mean()
 counts = df.iloc[:, 0].resample("MS").count()
 full = counts[counts >= 24 * 27].index
@@ -33,7 +32,6 @@ for col, z in zip(cols, zones):
         delta = f"{now - monthly.loc[prev, z]:+.0f} vs {prev:%b %Y}"
     col.metric(short(z), f"{now:.0f} €/MWh", delta=delta, delta_color="inverse")
 
-# ── Controls (one row above the charts) ─────────────────────────────────────
 c1, c2, c3 = st.columns([4, 3, 3])
 chosen = c1.multiselect("Zones", zones, default=zones, format_func=lambda z: z.replace("_", ""))
 res = c2.segmented_control("Resolution", ["Daily", "Weekly", "Monthly"], default="Weekly")
@@ -56,7 +54,6 @@ st.plotly_chart(style(fig, 440, "€/MWh"), width="stretch")
 source("ENTSO-E Transparency Platform, day-ahead prices (15-minute prices since Oct 2025 "
        "averaged to hourly).")
 
-# ── Spread between dearest and cheapest zone ────────────────────────────────
 left, right = st.columns([3, 2])
 with left:
     st.subheader("Gap between the dearest and cheapest zone")

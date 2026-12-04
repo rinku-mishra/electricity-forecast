@@ -1,27 +1,6 @@
 """
-electricity_forecast.backtest
-==============================
-Rolling day-ahead backtest for hourly price forecasts.
-
-Protocol
---------
-For every delivery day *D* in the test window the forecast is issued at
-**12:00 on D-1** (local time), when the day-ahead auction for *D* closes.
-At that moment the prices for every hour up to the end of D-1 are known
-(they were published on D-2), so each model receives the history strictly
-before ``D 00:00`` and must return a forecast for the 24 hours of *D*
-(23 or 25 on daylight-saving days).  Models are refitted every day inside
-the loop, so no feature or parameter sees the future.
-
-Models are plain callables ``f(history, target_index) -> Series | DataFrame``.
-A DataFrame must hold a ``forecast`` column; any other columns (e.g. an
-in-sample ``std``) are kept as ``<model>__<column>`` in the results.
-
-Usage
------
->>> from electricity_forecast.backtest import rolling_backtest, default_models, summarise
->>> results = rolling_backtest(prices, "2025-12-01", "2026-12-01", default_models())
->>> summarise(results)
+Rolling day-ahead backtest: each day D is forecast at noon on D-1 from data known then,
+with models refitted daily.
 """
 
 from __future__ import annotations
@@ -51,21 +30,12 @@ MODEL_LABELS: dict[str, str] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Models
-# ---------------------------------------------------------------------------
-
-
 def naive_lag(hours: int) -> ModelFn:
-    """
-    Baseline: the price *hours* earlier (24 = same hour yesterday).
-
-    On the 25-hour autumn DST day the last hour's exact 24 h lag falls inside
-    the target day itself (not yet known), so the same clock hour one hour
-    further back is used instead.
-    """
+    """Baseline: the price *hours* earlier (24 = same hour yesterday)."""
 
     def _fn(history: pd.Series, target: pd.DatetimeIndex) -> pd.Series:
+        # On the 25-hour DST day the exact lag of the last hour is not yet known,
+        # so fall back to the same clock hour one hour further back.
         exact = history.reindex(target - pd.Timedelta(hours=hours)).to_numpy()
         clock = history.reindex(target - pd.Timedelta(hours=hours + 1)).to_numpy()
         return pd.Series(exact, index=target).fillna(pd.Series(clock, index=target))
@@ -92,13 +62,7 @@ def linear_regression_model(
     lag_hours: tuple[int, ...] = (24, 168),
     exog: Optional[pd.DataFrame] = None,
 ) -> ModelFn:
-    """
-    ``LinearRegressionForecaster`` refitted daily on the last *train_days*.
-
-    *exog* holds exogenous features indexed by the time each value became
-    **available** (not the time it describes), so only values published
-    before the issue time are used.
-    """
+    """``LinearRegressionForecaster`` refitted daily on the last *train_days*."""
 
     def _fn(history: pd.Series, target: pd.DatetimeIndex) -> pd.DataFrame:
         train = history.iloc[-24 * train_days:]
@@ -107,6 +71,7 @@ def linear_regression_model(
             model.fit(train)
             fc, std = model.predict(len(target), return_std=True)  # type: ignore[misc]
         else:
+            # exog is indexed by publication time: use only what was out at noon D-1.
             issue = target[0] - pd.Timedelta(hours=12)
             known = exog[exog.index <= issue]
             idx = train.index.union(target)
@@ -129,11 +94,6 @@ def default_models() -> dict[str, ModelFn]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Backtest loop
-# ---------------------------------------------------------------------------
-
-
 def rolling_backtest(
     prices: pd.Series,
     start: Union[str, pd.Timestamp],
@@ -142,26 +102,7 @@ def rolling_backtest(
     tz: str = NORWAY_TIMEZONE,
     min_history_days: int = 60,
 ) -> pd.DataFrame:
-    """
-    Run a rolling day-ahead backtest over delivery days ``[start, end)``.
-
-    Parameters
-    ----------
-    prices : pd.Series
-        Hourly prices with a tz-aware index.
-    start, end : date-like
-        First and (exclusive) last delivery day, as local dates in *tz*.
-    models : dict
-        Name → model callable (see module docstring).
-    min_history_days : int
-        Skip days with less history than this.
-
-    Returns
-    -------
-    pd.DataFrame
-        One row per target hour, indexed by local timestamp, with columns
-        ``delivery_day``, ``hour``, ``actual`` and one column per model.
-    """
+    """Run a rolling day-ahead backtest over delivery days ``[start, end)``."""
     s = prices.dropna().tz_convert(tz).sort_index()
     days = pd.date_range(_local_day(start, tz), _local_day(end, tz), freq="D", inclusive="left")
     rows: list[pd.DataFrame] = []
@@ -210,11 +151,6 @@ def _local_day(value: Union[str, pd.Timestamp], tz: str) -> pd.Timestamp:
     return ts.normalize()
 
 
-# ---------------------------------------------------------------------------
-# Metrics
-# ---------------------------------------------------------------------------
-
-
 def model_columns(results: pd.DataFrame) -> list[str]:
     """Forecast columns in *results*, in :data:`MODEL_LABELS` order."""
     cols = [c for c in results.columns if c not in ("delivery_day", "hour", "actual") and "__" not in c]
@@ -224,14 +160,7 @@ def model_columns(results: pd.DataFrame) -> list[str]:
 
 def summarise(results: pd.DataFrame, spike_quantile: float = 0.95,
               reference: str = "naive_weekly") -> pd.DataFrame:
-    """
-    Headline metrics per model.
-
-    Columns: ``MAE``, ``RMSE``, ``MAE_spikes`` (hours whose actual price is
-    in the top ``1 - spike_quantile`` of the test period), ``skill_vs_<ref>``
-    (1 - MAE / MAE_ref; positive means better than the reference) and
-    ``worst_month_MAE``.
-    """
+    """Headline metrics per model."""
     threshold = results["actual"].quantile(spike_quantile)
     spikes = results["actual"] >= threshold
     monthly = monthly_mae(results)
@@ -280,18 +209,7 @@ def interval_coverage(
     level: float = 0.90,
     window_days: int = 60,
 ) -> pd.DataFrame:
-    """
-    Compare two prediction intervals for *model* at nominal *level*.
-
-    * ``in_sample`` – forecast ± z·(in-sample RMSE), what the model reports.
-    * ``out_of_sample`` – forecast ± the *level* quantile of absolute errors
-      at the same hour of day over the previous *window_days* backtest days
-      (split-conformal style; only days whose prices were known at issue
-      time are used).
-
-    Returns coverage (share of actuals inside) and mean width per method,
-    evaluated on days with a full error window.
-    """
+    """Compare two prediction intervals for *model* at nominal *level*."""
     from scipy.stats import norm  # sklearn dependency, always installed
 
     z = float(norm.ppf(0.5 + level / 2))

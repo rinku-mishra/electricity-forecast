@@ -1,12 +1,4 @@
-"""
-electricity_forecast.charts
-============================
-Static matplotlib charts for the write-up (one chart per finding).
-
-Style: light surface, thin 2px lines, recessive hairline grid, categorical
-colours in fixed order (never cycled), text in neutral inks rather than
-series colours, and direct labels at line ends alongside the legend.
-"""
+"""Static matplotlib charts for the README."""
 
 from __future__ import annotations
 
@@ -75,11 +67,7 @@ def _short_zone(zone: str, labels: dict[str, str]) -> str:
 
 def zone_monthly_prices(prices: dict[str, pd.Series], labels: dict[str, str],
                         path: Path, title: Optional[str] = None) -> pd.DataFrame:
-    """
-    Post 1: monthly average day-ahead price per zone (one line per zone).
-
-    Only complete months are plotted.  Returns the monthly table.
-    """
+    """Post 1: monthly average day-ahead price per zone (one line per zone)."""
     monthly = {}
     for zone, s in prices.items():
         local = s.tz_convert("Europe/Oslo")
@@ -211,9 +199,6 @@ def temperature_sensitivity_zones(tables: dict[str, pd.DataFrame], path: Path,
     Per-zone effect of a day 1 °C **colder** than its month's average, in
     winter and summer, one panel per measure (the sign of the per-°C-warmer
     slope is flipped so a positive bar means cold days are higher).
-
-    *tables* maps a panel title (e.g. "Price, EUR/MWh per °C") to the output of
-    :func:`electricity_forecast.seasonal.zone_sensitivities`.
     """
     import numpy as np
 

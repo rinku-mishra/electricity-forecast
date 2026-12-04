@@ -1,18 +1,4 @@
-"""
-electricity_forecast.data.openmeteo
-====================================
-Daily mean 2 m air temperature from the Open-Meteo historical archive
-(ERA5 / ERA5-Land reanalysis, https://open-meteo.com/en/docs/historical-weather-api).
-
-No API key is needed, so this is the default temperature source; the MET
-Norway Frost station data in :mod:`electricity_forecast.data.frost` can
-replace it when a ``FROST_CLIENT_ID`` is available.  Both write the same
-``data/temperature_<ZONE>.parquet`` cache, so :func:`frost.temperature_feature`
-reads either.
-
-Each zone is represented by its main city (the same places as the Frost
-stations).  Reanalysis lags real time by about five days.
-"""
+"""Daily mean temperature from the Open-Meteo ERA5 archive (no key needed)."""
 
 from __future__ import annotations
 

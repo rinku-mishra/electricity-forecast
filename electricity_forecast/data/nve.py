@@ -1,21 +1,7 @@
 """
-electricity_forecast.data.nve
-==============================
-Weekly hydro reservoir filling per Norwegian price zone from NVE
-(Norwegian Water Resources and Energy Directorate, "magasinstatistikk").
+NVE weekly reservoir filling per zone.
 
-Open API, no key: https://biapi.nve.no/magasinstatistikk/swagger/
-
-Each weekly value describes the filling at the end of ISO week *W* (dated
-the Sunday, ``dato_Id``) and is published on the **Wednesday after, 13:00**
-local time.  :func:`load_reservoir` returns both the week date and that
-publication time so that backtests only use values that were public at
-forecast issue time.
-
-``median`` is NVE's median filling for the same ISO week over the last 20
-years.  Note: it is a single current reference curve, so for early backtest
-years it includes a few later years (a mild, slow-moving look-ahead in the
-"normal", not in the observed filling).
+Week W is published the following Wednesday 13:00; features are indexed by that time.
 """
 
 from __future__ import annotations
@@ -38,18 +24,7 @@ CACHE_FILE = "reservoir_NVE.parquet"
 
 
 def fetch_reservoir(timeout: float = 60.0) -> pd.DataFrame:
-    """
-    Download weekly filling for price zones NO1–NO5 with the 20-year median.
-
-    Returns
-    -------
-    pd.DataFrame
-        Columns: ``zone`` (``NO_1`` …), ``week_end`` (Sunday, local date),
-        ``published`` (tz-aware local publication time), ``iso_year``,
-        ``iso_week``, ``filling`` (0–1), ``capacity_twh``, ``filling_twh``,
-        ``median``, ``min``, ``max`` (0–1, same ISO week), and
-        ``dev_pp`` = (filling − median) × 100 percentage points.
-    """
+    """Download weekly filling for price zones NO1–NO5 with the 20-year median."""
     data = requests.get(f"{API}/HentOffentligData", timeout=timeout)
     data.raise_for_status()
     stats = requests.get(f"{API}/HentOffentligDataMinMaxMedian", timeout=timeout)
@@ -98,11 +73,6 @@ def load_reservoir(zone: str, data_dir: Optional[Path] = None) -> pd.DataFrame:
 
 
 def reservoir_feature(zone: str, data_dir: Optional[Path] = None) -> pd.DataFrame:
-    """
-    Reservoir deviation from median, indexed by **publication time**.
-
-    Suitable as ``exog`` for :func:`electricity_forecast.backtest.linear_regression_model`,
-    which only uses rows published before each forecast's issue time.
-    """
+    """Reservoir deviation from median, indexed by **publication time**."""
     df = load_reservoir(zone, data_dir)
     return df.set_index("published")[["dev_pp"]].rename(columns={"dev_pp": "reservoir_dev_pp"})

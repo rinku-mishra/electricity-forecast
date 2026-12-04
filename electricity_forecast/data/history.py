@@ -1,32 +1,4 @@
-"""
-electricity_forecast.data.history
-==================================
-Long hourly day-ahead price history, cached to parquet.
-
-The dashboard and the quick-look scripts fetch a few days at a time, but
-hydro and weather effects in the Nordic market only show over seasons and
-years.  This module downloads multi-year history in monthly chunks, keeps it
-in one parquet file per bidding zone, and validates that the cache is a clean
-hourly series (no gaps, no duplicate hours, no daylight-saving shifts).
-
-Storage format
---------------
-``data/prices_<ZONE>.parquet`` (e.g. ``data/prices_NO2.parquet``) with
-
-* index ``timestamp`` – tz-aware **UTC**, one row per delivery hour.  UTC
-  avoids the ambiguous and missing local hours at DST changes.
-* column ``price`` – day-ahead price in EUR/MWh (hourly mean of the
-  quarter-hour prices from October 2025 onwards).
-
-Convert to local time with ``series.tz_convert("Europe/Oslo")`` for analysis.
-
-Usage
------
->>> from electricity_forecast.data import EntsoeDataExplorer
->>> from electricity_forecast.data.history import update_price_cache, load_prices
->>> update_price_cache(EntsoeDataExplorer(), "NO_2")
->>> prices = load_prices("NO_2")
-"""
+"""Multi-year hourly price cache (parquet) with gap and duplicate checks."""
 
 from __future__ import annotations
 
@@ -50,11 +22,6 @@ DATA_DIR = PROJECT_ROOT / DATA_DIR_NAME
 PRICE_COLUMN = "price"
 
 
-# ---------------------------------------------------------------------------
-# Paths and I/O
-# ---------------------------------------------------------------------------
-
-
 def cache_path(zone: str, data_dir: Optional[Path] = None) -> Path:
     """Parquet path for *zone*: ``NO_2`` → ``data/prices_NO2.parquet``."""
     return (data_dir or DATA_DIR) / f"prices_{zone.upper().replace('_', '')}.parquet"
@@ -65,23 +32,7 @@ def load_prices(
     data_dir: Optional[Path] = None,
     tz: Optional[str] = NORWAY_TIMEZONE,
 ) -> pd.Series:
-    """
-    Load the cached hourly price series for *zone*.
-
-    Parameters
-    ----------
-    zone : str
-        Bidding-zone code, e.g. ``"NO_2"``.
-    data_dir : Path | None
-        Cache directory (default: ``<project>/data``).
-    tz : str | None
-        Convert the UTC index to this timezone (``None`` keeps UTC).
-
-    Raises
-    ------
-    FileNotFoundError
-        If the zone has not been fetched yet (run ``scripts/fetch_history.py``).
-    """
+    """Load the cached hourly price series for *zone*."""
     path = cache_path(zone, data_dir)
     if not path.exists():
         raise FileNotFoundError(
@@ -103,11 +54,6 @@ def save_prices(series: pd.Series, zone: str, data_dir: Optional[Path] = None) -
     df.index.name = "timestamp"
     df.to_parquet(path)
     return path
-
-
-# ---------------------------------------------------------------------------
-# Validation
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -145,13 +91,7 @@ class CacheReport:
 
 
 def validate_hourly(series: pd.Series, zone: str = "") -> CacheReport:
-    """
-    Check that *series* is a gap-free hourly series without duplicate hours.
-
-    Checks are done in UTC, so a correct series has exactly 23 hours on the
-    spring DST day and 25 on the autumn one in local time; any other
-    daylight-saving artefact shows up as a gap or a duplicate here.
-    """
+    """Check that *series* is a gap-free hourly series without duplicate hours."""
     if len(series) == 0:
         return CacheReport(zone, 0, None, None, 0, 0, 0, 0)
     idx = series.index
@@ -187,11 +127,6 @@ def validate_hourly(series: pd.Series, zone: str = "") -> CacheReport:
     )
 
 
-# ---------------------------------------------------------------------------
-# Download
-# ---------------------------------------------------------------------------
-
-
 def fetch_history(
     explorer: EntsoeDataExplorer,
     zone: str,
@@ -199,27 +134,7 @@ def fetch_history(
     end: Optional[Union[str, pd.Timestamp]] = None,
     tz: str = NORWAY_TIMEZONE,
 ) -> pd.Series:
-    """
-    Download hourly day-ahead prices for ``[start, end)`` in monthly chunks.
-
-    Parameters
-    ----------
-    explorer : EntsoeDataExplorer
-        Client used for the requests (handles retries).
-    zone : str
-        Bidding-zone code.
-    start, end : date-like
-        Window; naive values are local dates in *tz*.  *end* defaults to the
-        day after tomorrow, which includes tomorrow's prices once published.
-    tz : str
-        Timezone used to cut the window into whole local days.
-
-    Returns
-    -------
-    pd.Series
-        Hourly prices with a UTC index.  Chunks with no data are skipped
-        and logged; check the result with :func:`validate_hourly`.
-    """
+    """Download hourly day-ahead prices for ``[start, end)`` in monthly chunks."""
     start_ts = _as_local(start, tz).normalize()
     end_ts = (
         _as_local(end, tz).normalize()
@@ -261,13 +176,7 @@ def update_price_cache(
     data_dir: Optional[Path] = None,
     refresh: bool = False,
 ) -> tuple[pd.Series, Path]:
-    """
-    Create or extend the parquet cache for *zone*.
-
-    With an existing cache only the missing tail is downloaded (from the
-    start of the last cached local day, so a partially published day is
-    re-fetched).  ``refresh=True`` re-downloads the whole window.
-    """
+    """Create or extend the parquet cache for *zone*."""
     path = cache_path(zone, data_dir)
     existing: Optional[pd.Series] = None
     fetch_from = _as_local(start, NORWAY_TIMEZONE)

@@ -1,24 +1,4 @@
-"""
-scripts/make_charts.py
-=======================
-Build the data charts and their supporting tables from the local caches.
-
-* ``outputs/zone_monthly_prices.png`` (+ ``zone_monthly_prices.csv``,
-  ``zone_annual_summary.csv``) – monthly average price per Norwegian zone.
-* ``outputs/reservoir_vs_price_<ZONE>.png`` (+ CSV) – weekly reservoir
-  deviation from median against weekly price (needs the NVE cache).
-* ``outputs/temperature_by_season_<ZONE>.png`` and
-  ``outputs/temperature_sensitivity_zones.png`` (+ ``temperature_sensitivity.csv``)
-  – how a colder-than-usual day moves price (and load, when cached) in
-  winter vs summer (needs the temperature cache).
-
-The backtest chart is produced by ``scripts/compare_models.py``.
-
-Usage
------
-    python scripts/make_charts.py
-    python scripts/make_charts.py --zone NO_2 --since 2023-01-01
-"""
+"""Build the README charts and summary tables from the local caches."""
 
 from __future__ import annotations
 

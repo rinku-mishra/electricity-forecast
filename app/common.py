@@ -1,12 +1,4 @@
-"""
-app/common.py
-==============
-Shared data access and chart styling for the dashboard pages.
-
-The findings pages read the local caches in ``data/`` (written by
-``scripts/fetch_history.py`` and ``scripts/fetch_fundamentals.py``), so they
-need no API token at view time.
-"""
+"""Shared data loaders and chart styling for the dashboard pages."""
 
 from __future__ import annotations
 
@@ -38,11 +30,6 @@ def short(zone: str) -> str:
     """'NO_1' -> 'NO1 Oslo'."""
     name = NORWAY_ZONE_NAMES.get(zone, zone)
     return zone.replace("_", "") + " " + name.split(" ", 1)[1].split(" (")[0] if " " in name else zone
-
-
-# ---------------------------------------------------------------------------
-# Cached data loaders
-# ---------------------------------------------------------------------------
 
 
 def available_zones() -> list[str]:
@@ -98,11 +85,6 @@ def require_prices() -> list[str]:
         )
         st.stop()
     return zones
-
-
-# ---------------------------------------------------------------------------
-# Plotly styling
-# ---------------------------------------------------------------------------
 
 
 def style(fig: go.Figure, height: int = 420, y_title: str = "", x_title: str = "",

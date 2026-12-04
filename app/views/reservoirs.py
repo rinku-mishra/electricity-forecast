@@ -32,7 +32,6 @@ c[2].metric("vs 20-year minimum", f"{(last.filling - last['min']) * 100:+.1f} pp
 c[3].metric("Stored energy", f"{last.filling_twh:.1f} TWh", help=f"Capacity {last.capacity_twh:.1f} TWh")
 st.caption(f"Week {last.iso_week} {last.iso_year}, published {last.published:%a %d %b %Y %H:%M}.")
 
-# ── Filling through the year vs the normal range ────────────────────────────
 st.subheader("Filling through the year")
 years_all = sorted(res["iso_year"].unique(), reverse=True)
 default = years_all[:3]
@@ -60,7 +59,6 @@ style(fig, 420, "Filling, % of capacity", "ISO week")
 fig.update_yaxes(range=[0, 100])
 st.plotly_chart(fig, width="stretch")
 
-# ── Deviation and weekly price ──────────────────────────────────────────────
 st.subheader("Below normal, above price?")
 p = prices(zone)
 day = p.index.tz_localize(None).normalize()

@@ -1,20 +1,4 @@
-"""
-scripts/fetch_fundamentals.py
-==============================
-Cache the fundamental drivers used alongside prices:
-
-* NVE weekly reservoir filling for NO1–NO5 (open API, always fetched)
-* Daily mean temperature per zone: MET Norway Frost station data when
-  FROST_CLIENT_ID is set, otherwise the Open-Meteo ERA5 archive (no key)
-* ENTSO-E actual load (consumption) per zone, with ``--with-load``
-  (slow: about four minutes per zone and year)
-
-Usage
------
-    python scripts/fetch_fundamentals.py
-    python scripts/fetch_fundamentals.py --with-load
-    python scripts/fetch_fundamentals.py --zones NO_2 --start 2023-01-01
-"""
+"""Cache NVE reservoir, temperature and (optionally) ENTSO-E load data."""
 
 from __future__ import annotations
 

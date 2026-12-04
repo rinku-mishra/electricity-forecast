@@ -1,39 +1,4 @@
-"""
-electricity_forecast.models.linear_regression
-===============================================
-Linear-regression forecaster with time-series feature engineering.
-
-Model description
------------------
-Features constructed for each hourly observation:
-
-* ``trend``          – integer time index (0, 1, 2, …); optional, off by
-  default because a linear trend fitted on weeks of data extrapolates badly
-* ``hour_sin``       – sin(2π * hour / 24)  } cyclic encoding of
-* ``hour_cos``       – cos(2π * hour / 24)  } the hour-of-day
-* ``dow_1`` … ``dow_6`` – one-hot day-of-week (Monday is the reference)
-* ``lag_24``         – value 24 h earlier (same hour, previous day)
-* ``lag_168``        – value 168 h earlier (same hour, previous week)
-* exogenous columns  – optional, e.g. reservoir filling or temperature
-
-Multi-step forecasts are **recursive**: when a lag points inside the
-forecast horizon (e.g. ``lag_24`` for hours 25–48) the model's own earlier
-prediction is used, never a placeholder.
-
-Uncertainty
------------
-``residual_std_`` is the in-sample RMSE.  It is flat across the horizon and
-understates real forecast error, so the intervals from :meth:`forecast_df`
-are optimistic.  For honest intervals use out-of-sample errors per lead hour
-from :mod:`electricity_forecast.backtest`.
-
-Usage (library)
----------------
->>> from electricity_forecast.models import LinearRegressionForecaster
->>> model = LinearRegressionForecaster()
->>> model.fit(price_series)         # pd.Series with DatetimeIndex
->>> fc = model.forecast_df(24)      # DataFrame: forecast, lower, upper
-"""
+"""Linear regression on calendar features and price lags, forecast recursively."""
 
 from __future__ import annotations
 
@@ -54,11 +19,6 @@ from electricity_forecast.config import (
 logger = logging.getLogger(__name__)
 
 _DOW_COLUMNS = [f"dow_{d}" for d in range(1, 7)]
-
-
-# ---------------------------------------------------------------------------
-# Feature engineering helpers
-# ---------------------------------------------------------------------------
 
 
 def calendar_features(index: pd.DatetimeIndex) -> pd.DataFrame:
@@ -83,26 +43,7 @@ def build_features(
     include_trend: bool = False,
     exog: Optional[pd.DataFrame] = None,
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.Series], Optional[pd.DatetimeIndex]]:
-    """
-    Build a feature matrix from a univariate hourly time series.
-
-    Parameters
-    ----------
-    series : pd.Series
-        Historical data with a ``DatetimeIndex``.
-    lag_hours : sequence of int
-        Lag offsets (hours).  Lags are taken by timestamp, not by row
-        position, so gaps in the history give NaN (dropped) rather than a
-        silently wrong value.  Only lags shorter than the series are used.
-    include_trend : bool
-        Add an integer ``trend`` column.
-    exog : pd.DataFrame | None
-        Extra features indexed like *series*; rows without exog are dropped.
-
-    Returns
-    -------
-    (X, y, index), or ``(None, None, None)`` if no complete row remains.
-    """
+    """Build a feature matrix from a univariate hourly time series."""
     s = pd.to_numeric(series, errors="coerce").dropna()
     s = _ensure_datetime_index(s).sort_index()
     if len(s) < 2:
@@ -129,36 +70,8 @@ def build_features(
     return out, y, out.index  # type: ignore[return-value]
 
 
-# ---------------------------------------------------------------------------
-# Forecaster class
-# ---------------------------------------------------------------------------
-
-
 class LinearRegressionForecaster:
-    """
-    Sklearn ``LinearRegression`` wrapped for hourly electricity time series.
-
-    Parameters
-    ----------
-    lag_hours : tuple[int, ...]
-        Lag offsets (hours).  Defaults to ``(24, 168)``.
-    include_trend : bool
-        Include a linear time-trend feature (default ``False``).
-
-    Attributes
-    ----------
-    model : LinearRegression
-    feature_names_ : list[str] | None
-    exog_names_ : list[str]
-        Exogenous columns seen in ``fit``; ``predict`` needs them too.
-    last_trend_ : float | None
-        Trend value at the end of training (``None`` without a trend).
-    last_index_ : pd.Timestamp | None
-    last_values_ : pd.Series | None
-        Full training series, used for lag look-up at prediction time.
-    residual_std_ : float | None
-        In-sample RMSE (optimistic as a forecast-error estimate).
-    """
+    """Sklearn ``LinearRegression`` wrapped for hourly electricity time series."""
 
     def __init__(self, lag_hours: Sequence[int] = (24, 168), include_trend: bool = False) -> None:
         self.lag_hours = tuple(lag_hours)
@@ -174,14 +87,7 @@ class LinearRegressionForecaster:
     def fit(
         self, series: pd.Series, exog: Optional[pd.DataFrame] = None
     ) -> "LinearRegressionForecaster":
-        """
-        Fit the model on *series* (and optional *exog* features).
-
-        Raises
-        ------
-        ValueError
-            If fewer than 10 complete rows remain after feature engineering.
-        """
+        """Fit the model on *series* (and optional *exog* features)."""
         X, y, idx = build_features(
             series, lag_hours=self.lag_hours, include_trend=self.include_trend, exog=exog
         )
@@ -221,20 +127,7 @@ class LinearRegressionForecaster:
         return_std: bool = False,
         exog: Optional[pd.DataFrame] = None,
     ) -> "pd.Series | Tuple[pd.Series, pd.Series]":
-        """
-        Predict the next *n_periods* hourly values recursively.
-
-        Parameters
-        ----------
-        n_periods : int
-            Number of future hours.
-        return_std : bool
-            Also return a Series holding the in-sample RMSE.
-        exog : pd.DataFrame | None
-            Future values of the exogenous features used in ``fit``, indexed
-            by the forecast timestamps.  Missing rows are forward-filled from
-            the last available value.
-        """
+        """Predict the next *n_periods* hourly values recursively."""
         if self.last_index_ is None or self.last_values_ is None or self.feature_names_ is None:
             raise ValueError("Model has not been fitted. Call .fit(series) first.")
         if self.exog_names_ and exog is None:
@@ -286,12 +179,7 @@ class LinearRegressionForecaster:
         confidence: float = 0.95,
         exog: Optional[pd.DataFrame] = None,
     ) -> pd.DataFrame:
-        """
-        Return a ``DataFrame`` with ``forecast``, ``lower_bound``, ``upper_bound``.
-
-        The interval uses the in-sample RMSE and is therefore optimistic;
-        see the module docstring.
-        """
+        """Return a ``DataFrame`` with ``forecast``, ``lower_bound``, ``upper_bound``."""
         f, std = self.predict(n_periods, return_std=True, exog=exog)  # type: ignore[misc]
         z = CONFIDENCE_Z_95 if confidence >= 0.95 else CONFIDENCE_Z_90
         return pd.DataFrame({
@@ -299,11 +187,6 @@ class LinearRegressionForecaster:
             "lower_bound": f - z * std,
             "upper_bound": f + z * std,
         })
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 
 
 def _ensure_datetime_index(series: pd.Series) -> pd.Series:

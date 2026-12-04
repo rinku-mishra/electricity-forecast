@@ -1,23 +1,4 @@
-"""
-scripts/fetch_history.py
-=========================
-Download multi-year hourly day-ahead prices and cache them to parquet.
-
-For each zone the script pulls prices from ``--start`` (default 2023-01-01)
-in monthly chunks, aggregates 15-minute prices to hourly means, writes
-``data/prices_<ZONE>.parquet`` and validates the result (gaps, duplicate
-hours, DST artefacts).  Re-running only downloads the new days.
-
-Usage
------
-    # All Norwegian zones from 2023 (default)
-    python scripts/fetch_history.py
-
-    # One zone, full re-download
-    python scripts/fetch_history.py --zones NO_2 --refresh
-
-Exit status is 1 if any zone fails validation.
-"""
+"""Download and validate hourly prices for NO1-NO5 into data/."""
 
 from __future__ import annotations
 

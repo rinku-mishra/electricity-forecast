@@ -1,34 +1,4 @@
-"""
-tests/test_api.py
-==================
-Integration-style API tests for the electricity_forecast package.
-
-Running
--------
-    # From the project root:
-    python tests/test_api.py            # requires ENTSOE_API_TOKEN
-    python -m pytest tests/ -v          # via pytest (recommended)
-
-Test categories
----------------
-``test_explorer_*``
-    Tests for ``EntsoeDataExplorer`` – the low-level data client.
-
-``test_statistical_*``
-    Tests for ``ElectricityForecaster`` – statistical forecast methods.
-
-``test_lr_*``
-    Tests for ``LinearRegressionForecaster`` – ML forecast model.
-
-``test_config_*``
-    Sanity checks on the config module (no API calls).
-
-Notes
------
-Integration tests (those that call the live ENTSO-E API) are skipped
-automatically when ``ENTSOE_API_TOKEN`` is not set, so the test suite
-can run in CI without credentials.
-"""
+"""Tests for the ENTSO-E client and models (live tests need ENTSOE_API_TOKEN)."""
 
 from __future__ import annotations
 
@@ -38,7 +8,6 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
@@ -56,9 +25,6 @@ from electricity_forecast.config import (
 from electricity_forecast.data import DataStructureInfo, EntsoeDataExplorer
 from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 _TOKEN = os.getenv("ENTSOE_API_TOKEN")
 _SKIP_LIVE = not bool(_TOKEN)
@@ -82,11 +48,6 @@ def _make_synthetic_series(n: int = 200, freq: str = "h") -> pd.Series:
     return pd.Series(values, index=index, name="price")
 
 
-# ---------------------------------------------------------------------------
-# Config tests
-# ---------------------------------------------------------------------------
-
-
 class TestConfig(unittest.TestCase):
     """Smoke tests for the config module."""
 
@@ -99,11 +60,6 @@ class TestConfig(unittest.TestCase):
     def test_default_timezone_string(self):
         self.assertIsInstance(DEFAULT_TIMEZONE, str)
         self.assertIn("Europe", DEFAULT_TIMEZONE)
-
-
-# ---------------------------------------------------------------------------
-# Statistical forecast unit tests (no API)
-# ---------------------------------------------------------------------------
 
 
 class TestStatisticalForecaster(unittest.TestCase):
@@ -166,11 +122,6 @@ class TestStatisticalForecaster(unittest.TestCase):
         self.assertIsNone(result)
 
 
-# ---------------------------------------------------------------------------
-# Linear Regression unit tests (no API)
-# ---------------------------------------------------------------------------
-
-
 class TestLinearRegressionForecaster(unittest.TestCase):
     """Unit tests for ``LinearRegressionForecaster``."""
 
@@ -215,11 +166,6 @@ class TestLinearRegressionForecaster(unittest.TestCase):
             self.model.fit(tiny)
 
 
-# ---------------------------------------------------------------------------
-# DataStructureInfo unit tests (no API)
-# ---------------------------------------------------------------------------
-
-
 class TestDataStructureInfo(unittest.TestCase):
     """Unit tests for the ``DataStructureInfo`` dataclass."""
 
@@ -262,11 +208,6 @@ class TestDataStructureInfo(unittest.TestCase):
         self.assertFalse(info.success)
 
 
-# ---------------------------------------------------------------------------
-# Live API tests (skipped without token)
-# ---------------------------------------------------------------------------
-
-
 @unittest.skipIf(_SKIP_LIVE, _SKIP_MSG)
 class TestEntsoeExplorerLive(unittest.TestCase):
     """Integration tests that call the live ENTSO-E API."""
@@ -307,11 +248,6 @@ class TestEntsoeExplorerLive(unittest.TestCase):
     def test_country_code_normalised_to_upper(self):
         result = self.explorer.fetch_day_ahead_prices("fr", start=self.start, end=self.end)
         self.assertEqual(result.country_code, "FR")
-
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 
 if __name__ == "__main__":
