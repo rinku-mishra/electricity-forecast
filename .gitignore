@@ -106,5 +106,8 @@ data/raw/
 !outputs/temperature_sensitivity_zones.png
 !outputs/temperature_sensitivity.csv
 
-# README screenshots of the dashboard
-!docs/images/*.png
+# README screenshot of the dashboard
+!outputs/dashboard_reservoirs.png
+
+# Local-only notes
+docs/

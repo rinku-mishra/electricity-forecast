@@ -106,7 +106,7 @@ Reproduce: `python scripts/compare_models.py --with-reservoir --with-temperature
 - **Forecast backtest**: rerun the rolling backtest for any zone, window and feature set,
   then inspect a single week.
 
-![Dashboard: reservoir filling against the 20-year range](docs/images/dashboard_reservoirs.png)
+![Dashboard: reservoir filling against the 20-year range](outputs/dashboard_reservoirs.png)
 
 The findings pages read the local caches in `data/`, so they need no API token once the
 fetch scripts have run.
@@ -150,7 +150,7 @@ Code: [`electricity_forecast/backtest.py`](electricity_forecast/backtest.py).
 ```bash
 python3 -m venv .venv && source .venv/bin/activate      # Python 3.10+
 pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env        # add ENTSOE_API_TOKEN (see docs/SETUP_TOKEN.md)
+cp .env.example .env        # add ENTSOE_API_TOKEN (free from transparency.entsoe.eu)
 
 python scripts/fetch_history.py          # NO1–NO5 hourly prices from 2023 → data/*.parquet
 python scripts/fetch_fundamentals.py --with-load   # NVE reservoirs, temperature, consumption
@@ -201,7 +201,7 @@ fetched prices.
 |---|---|---|
 | `ENTSOE_API_TOKEN` | yes | ENTSO-E API token |
 | `FROST_CLIENT_ID` | no | MET Norway Frost station temperature instead of Open-Meteo |
-| `TIMEGPT_API_KEY` | no | Nixtla TimeGPT, optional model (docs/TIMEGPT_SETUP.md) |
+| `TIMEGPT_API_KEY` | no | Nixtla TimeGPT, optional model |
 
 Data © ENTSO-E, NVE, Open-Meteo (CC BY 4.0, ERA5 by Copernicus/ECMWF) and
 MET Norway, used under their respective terms.
