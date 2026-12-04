@@ -1,35 +1,4 @@
-"""
-electricity_forecast.models.linear_regression
-===============================================
-Linear-regression forecaster with time-series feature engineering.
-
-Model description
------------------
-Features constructed for each hourly observation:
-
-* ``trend``     – integer time index (0, 1, 2, …)
-* ``hour_sin``  – sin(2π * hour / 24)  } cyclic encoding of
-* ``hour_cos``  – cos(2π * hour / 24)  } the hour-of-day
-* ``dow``       – day-of-week (0 = Monday … 6 = Sunday)
-* ``lag_24``    – value 24 h ago (same hour, previous day)
-* ``lag_168``   – value 168 h ago (same hour, previous week)
-
-Confidence intervals use the RMSE on the training set as a proxy for
-forecast uncertainty, scaled by the standard normal z-score.
-
-Usage (library)
----------------
->>> from electricity_forecast.models import LinearRegressionForecaster
->>> model = LinearRegressionForecaster()
->>> model.fit(price_series)         # pd.Series with DatetimeIndex
->>> fc = model.forecast_df(48)      # DataFrame: forecast, lower, upper
->>> print(fc.head())
-
-Usage (CLI)
------------
-This module has no CLI entry point; use the dashboard or
-``scripts/compare_models.py`` instead.
-"""
+"""Linear-regression forecaster with time-series features."""
 
 from __future__ import annotations
 
@@ -50,37 +19,11 @@ from electricity_forecast.config import (
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Feature engineering helpers
-# ---------------------------------------------------------------------------
-
-
 def build_features(
     series: pd.Series,
     lag_hours: Sequence[int] = (24, 168),
 ) -> Tuple[Optional[pd.DataFrame], Optional[pd.Series], Optional[pd.DatetimeIndex]]:
-    """
-    Build a feature matrix from a univariate time series.
-
-    Parameters
-    ----------
-    series : pd.Series
-        Historical data with a ``DatetimeIndex``.
-    lag_hours : sequence of int
-        Lag offsets (hours) to include as features.  Only lags smaller than
-        ``len(series)`` are added.
-
-    Returns
-    -------
-    X : pd.DataFrame | None
-        Feature matrix (after dropping NaN rows from lags).
-    y : pd.Series | None
-        Target values aligned with *X*.
-    index : pd.DatetimeIndex | None
-        Timestamps corresponding to *X* / *y* rows.
-
-    Returns ``(None, None, None)`` if fewer than 2 valid rows remain.
-    """
+    """Build a feature matrix from a univariate time series."""
     # Normalise to numeric, tz-aware DatetimeIndex
     s = pd.to_numeric(series, errors="coerce").dropna()
     s = _ensure_datetime_index(s)
@@ -123,28 +66,7 @@ def build_future_features(
     lag_hours: Sequence[int] = (24, 168),
     last_values: Optional[pd.Series] = None,
 ) -> pd.DataFrame:
-    """
-    Build a feature matrix for *n_periods* future hourly steps.
-
-    The ``trend`` column is populated with zeros (the caller must offset
-    it using ``LinearRegressionForecaster.last_trend_`` before prediction).
-
-    Parameters
-    ----------
-    last_ts : pd.Timestamp
-        Final timestamp in the training history.
-    n_periods : int
-        Number of future hours to generate.
-    lag_hours : sequence of int
-        Must match those used during training.
-    last_values : pd.Series | None
-        Full training history; used to look up exact lag values where
-        available.  Missing lags are filled with the last observed value.
-
-    Returns
-    -------
-    pd.DataFrame
-    """
+    """Build a feature matrix for *n_periods* future hourly steps."""
     last_ts = _ensure_tz(last_ts)
     future_index = pd.date_range(
         start=last_ts + pd.Timedelta(hours=1),
@@ -180,36 +102,8 @@ def build_future_features(
     return out
 
 
-# ---------------------------------------------------------------------------
-# Forecaster class
-# ---------------------------------------------------------------------------
-
-
 class LinearRegressionForecaster:
-    """
-    Sklearn ``LinearRegression`` wrapped for hourly electricity time series.
-
-    Parameters
-    ----------
-    lag_hours : tuple[int, ...]
-        Lag offsets (hours) to include in the feature matrix.
-        Defaults to ``(24, 168)`` (day-ago and week-ago lags).
-
-    Attributes
-    ----------
-    model : LinearRegression
-        The fitted sklearn model.
-    feature_names_ : list[str] | None
-        Column names used during training (set after ``fit``).
-    last_trend_ : float | None
-        Trend value at the end of training, used to continue the trend.
-    last_index_ : pd.Timestamp | None
-        Last timestamp in the training set.
-    last_values_ : pd.Series | None
-        Full training series, retained for lag look-up during prediction.
-    residual_std_ : float | None
-        RMSE on the training set; used as the CI width proxy.
-    """
+    """Sklearn ``LinearRegression`` wrapped for hourly electricity time series."""
 
     def __init__(self, lag_hours: Sequence[int] = (24, 168)) -> None:
         self.lag_hours = tuple(lag_hours)
@@ -221,23 +115,7 @@ class LinearRegressionForecaster:
         self.residual_std_: Optional[float] = None
 
     def fit(self, series: pd.Series) -> "LinearRegressionForecaster":
-        """
-        Fit the model on *series*.
-
-        Parameters
-        ----------
-        series : pd.Series
-            Historical data with a ``DatetimeIndex``.
-
-        Returns
-        -------
-        self
-
-        Raises
-        ------
-        ValueError
-            If fewer than 10 valid rows remain after feature engineering.
-        """
+        """Fit the model on *series*."""
         X, y, idx = build_features(series, lag_hours=self.lag_hours)
         if X is None or y is None or len(X) < 10:
             raise ValueError(
@@ -273,21 +151,7 @@ class LinearRegressionForecaster:
         n_periods: int,
         return_std: bool = False,
     ) -> "pd.Series | Tuple[pd.Series, pd.Series]":
-        """
-        Predict the next *n_periods* hourly values.
-
-        Parameters
-        ----------
-        n_periods : int
-            Number of future hours.
-        return_std : bool
-            If ``True``, also return a Series of constant RMSE values.
-
-        Returns
-        -------
-        pd.Series
-            Point forecast, or ``(forecast, std)`` when *return_std* is True.
-        """
+        """Predict the next *n_periods* hourly values."""
         if self.last_index_ is None or self.last_values_ is None or self.feature_names_ is None:
             raise ValueError("Model has not been fitted. Call .fit(series) first.")
 
@@ -322,20 +186,7 @@ class LinearRegressionForecaster:
         n_periods: int,
         confidence: float = 0.95,
     ) -> pd.DataFrame:
-        """
-        Return a ``DataFrame`` with ``forecast``, ``lower_bound``, ``upper_bound``.
-
-        Parameters
-        ----------
-        n_periods : int
-            Number of future hours to forecast.
-        confidence : float
-            Confidence level for the interval (0.90 or 0.95).
-
-        Returns
-        -------
-        pd.DataFrame
-        """
+        """Return a ``DataFrame`` with ``forecast``, ``lower_bound``, ``upper_bound``."""
         f, std = self.predict(n_periods, return_std=True)  # type: ignore[misc]
         z = CONFIDENCE_Z_95 if confidence >= 0.95 else CONFIDENCE_Z_90
         return pd.DataFrame({
@@ -343,11 +194,6 @@ class LinearRegressionForecaster:
             "lower_bound": f - z * std,
             "upper_bound": f + z * std,
         })
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 
 
 def _ensure_datetime_index(series: pd.Series) -> pd.Series:

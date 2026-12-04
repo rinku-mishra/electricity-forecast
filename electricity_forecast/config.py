@@ -1,30 +1,12 @@
-"""
-electricity_forecast.config
-============================
-Centralised project-wide constants and default settings.
-
-All tunable parameters live here so that the rest of the codebase
-can stay free of magic strings and numbers.
-
-Developer note
---------------
-Runtime secrets (API tokens, etc.) must **never** be added here;
-use environment variables or a `.env` file instead.
-"""
+"""Project-wide constants and defaults."""
 
 from __future__ import annotations
 
-# ---------------------------------------------------------------------------
-# Timezone
-# ---------------------------------------------------------------------------
 
 #: ENTSO-E publishes all timestamps in Central European Time (CET/CEST).
 #: We normalise everything to this tz internally.
 DEFAULT_TIMEZONE: str = "Europe/Brussels"
 
-# ---------------------------------------------------------------------------
-# Country / area codes supported by the day-ahead price endpoint
-# ---------------------------------------------------------------------------
 
 #: Two-letter area codes accepted by ``EntsoePandasClient.query_day_ahead_prices``.
 #: Source: https://transparency.entsoe.eu/content/static_content/Static%20content/
@@ -61,9 +43,6 @@ SUPPORTED_COUNTRIES: list[str] = [
 #: Country used when none is specified.
 DEFAULT_COUNTRY: str = "FR"
 
-# ---------------------------------------------------------------------------
-# API retry policy
-# ---------------------------------------------------------------------------
 
 #: How many times to retry a failed API call before giving up.
 DEFAULT_RETRY_COUNT: int = 3
@@ -75,9 +54,6 @@ DEFAULT_RETRY_DELAY: float = 2.0
 #: HTTP error codes that are considered transient and worth retrying.
 RETRYABLE_HTTP_CODES: tuple[str, ...] = ("502", "503", "504")
 
-# ---------------------------------------------------------------------------
-# Forecasting defaults
-# ---------------------------------------------------------------------------
 
 #: Default number of hourly periods to forecast ahead.
 DEFAULT_FORECAST_PERIODS: int = 48
@@ -88,9 +64,6 @@ CONFIDENCE_Z_95: float = 1.96
 #: Default z-score multiplier for 90 % confidence intervals.
 CONFIDENCE_Z_90: float = 1.645
 
-# ---------------------------------------------------------------------------
-# Dashboard / UI
-# ---------------------------------------------------------------------------
 
 #: Plotly colour palette used consistently across all charts.
 CHART_COLOURS: list[str] = [

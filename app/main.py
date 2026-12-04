@@ -1,31 +1,11 @@
-"""
-app/main.py – Electricity Forecast Dashboard  (Home / Landing Page)
-====================================================================
-Entry point for the Streamlit multi-page application.
-
-Launch
-------
-    streamlit run app/main.py
-
-Navigation
-----------
-The sidebar auto-populates the pages defined in ``app/pages/``:
-
-    01 Data Explorer    – fetch & inspect day-ahead prices
-    02 LR Forecast      – linear-regression forecast with feature engineering
-    03 Model Comparison – back-test Moving Average vs. Linear Regression
-"""
+"""Dashboard home page: `streamlit run app/main.py`."""
 
 from __future__ import annotations
 
 import os
 import sys
 
-# ---------------------------------------------------------------------------
-# Path bootstrap – ensure the project root is on sys.path so that the
-# ``electricity_forecast`` package is importable when running via
-# ``streamlit run app/main.py`` from the project root.
-# ---------------------------------------------------------------------------
+# Make the package importable under `streamlit run app/main.py`.
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -35,7 +15,6 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# ── Page config ─────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Electricity Forecast",
     page_icon="⚡",
@@ -43,7 +22,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ── Shared CSS ───────────────────────────────────────────────────────────────
 st.markdown(
     """
 <style>
@@ -83,7 +61,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Content ──────────────────────────────────────────────────────────────────
 st.markdown(
     """
 <div class="hero-box">
@@ -97,7 +74,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Token status ─────────────────────────────────────────────────────────────
 token = os.getenv("ENTSOE_API_TOKEN")
 if token:
     st.sidebar.markdown(
@@ -117,7 +93,6 @@ st.sidebar.info(
     "Use the **Pages** navigation above (or the links below) to access the tools."
 )
 
-# ── Feature cards ─────────────────────────────────────────────────────────────
 col1, col2, col3 = st.columns(3)
 
 with col1:
@@ -173,7 +148,6 @@ with col3:
         unsafe_allow_html=True,
     )
 
-# ── Quick-start ───────────────────────────────────────────────────────────────
 st.markdown("---")
 st.markdown("### 🚀 Quick Start")
 
@@ -207,7 +181,6 @@ streamlit run app/main.py
 """
     )
 
-# ── Data coverage table ───────────────────────────────────────────────────────
 st.markdown("### 🌍 Supported Countries")
 st.caption(
     "All 25+ countries available on the ENTSO-E Transparency Platform "
@@ -220,7 +193,6 @@ cols = st.columns(6)
 for i, cc in enumerate(SUPPORTED_COUNTRIES):
     cols[i % 6].markdown(f"**{cc}**")
 
-# ── Footer ────────────────────────────────────────────────────────────────────
 st.markdown("---")
 st.caption(
     "Data source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/) · "

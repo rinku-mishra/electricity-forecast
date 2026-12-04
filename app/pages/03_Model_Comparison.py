@@ -1,23 +1,4 @@
-"""
-app/pages/03_Model_Comparison.py – Model Comparison Page
-=========================================================
-Streamlit page: back-test Moving Average vs. Linear Regression on a
-held-out window of ENTSO-E day-ahead price data, reporting MSE, RMSE,
-and MAE side-by-side.
-
-Methodology
------------
-1. Fetch *N* days of hourly prices.
-2. Split: train = all but last *H* hours; test = last *H* hours.
-3. Both models forecast *H* hours from the train set end.
-4. Predictions are aligned to the test timestamps.
-5. Error metrics are computed on the common index.
-
-Performance
------------
-Data fetching is cached for ``CACHE_TTL_SECONDS`` (default 5 min) so
-changing the forecast horizon or model settings is instant.
-"""
+"""Back-test moving average vs linear regression."""
 
 from __future__ import annotations
 
@@ -25,7 +6,6 @@ import os
 import sys
 from datetime import timedelta
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -47,7 +27,6 @@ from electricity_forecast.config import (
 from electricity_forecast.data import EntsoeDataExplorer
 from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
 
-# ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="Model Comparison · Electricity Forecast",
     page_icon="⚖️",
@@ -74,11 +53,6 @@ st.markdown(
 """,
     unsafe_allow_html=True,
 )
-
-
-# ---------------------------------------------------------------------------
-# Cached helpers
-# ---------------------------------------------------------------------------
 
 
 @st.cache_resource
@@ -130,11 +104,6 @@ def _evaluate(actual: pd.Series, pred: pd.Series) -> dict | None:
     }
 
 
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-
 def main() -> None:
     st.title("⚖️ Model Comparison")
     st.caption(
@@ -142,7 +111,6 @@ def main() -> None:
         "of ENTSO-E day-ahead prices."
     )
 
-    # ── Token check ──────────────────────────────────────────────────────────
     token = os.getenv("ENTSOE_API_TOKEN")
     if not token:
         st.sidebar.markdown('<span class="status-err">❌ Token not set</span>', unsafe_allow_html=True)
@@ -150,7 +118,6 @@ def main() -> None:
         return
     st.sidebar.markdown('<span class="status-ok">✓ Token configured</span>', unsafe_allow_html=True)
 
-    # ── Sidebar controls ─────────────────────────────────────────────────────
     st.sidebar.markdown("---")
     st.sidebar.markdown("### Comparison settings")
     country = st.sidebar.selectbox(
@@ -189,7 +156,6 @@ def main() -> None:
             )
             return
 
-        # Ensure tz
         if series.index.tz is None:
             series.index = series.index.tz_localize(DEFAULT_TIMEZONE, ambiguous="infer")
 
@@ -201,7 +167,6 @@ def main() -> None:
         st.session_state["cmp_country"] = country
         st.session_state["cmp_holdout"] = holdout_hours
 
-    # ── Guard ────────────────────────────────────────────────────────────────
     if "cmp_train" not in st.session_state:
         st.info("Configure the settings in the sidebar and click **Run comparison**.")
         return
@@ -216,7 +181,6 @@ def main() -> None:
         f"| Country: **{country_label}**"
     )
 
-    # ── Run models ────────────────────────────────────────────────────────────
     actual_index = actual.index
     pred_ma: pd.Series | None = None
     pred_lr: pd.Series | None = None
@@ -248,7 +212,6 @@ def main() -> None:
     if err_lr:
         st.warning(f"Linear Regression model error: {err_lr}")
 
-    # ── Metrics ───────────────────────────────────────────────────────────────
     metrics_ma = _evaluate(actual, pred_ma) if pred_ma is not None else None
     metrics_lr = _evaluate(actual, pred_lr) if pred_lr is not None else None
 
@@ -277,7 +240,6 @@ def main() -> None:
         else:
             st.info("No metrics (model failed).")
 
-    # Winner badge
     if metrics_ma and metrics_lr:
         if metrics_lr["RMSE"] < metrics_ma["RMSE"]:
             delta = metrics_ma["RMSE"] - metrics_lr["RMSE"]
@@ -296,7 +258,6 @@ def main() -> None:
         else:
             st.markdown("**Tie** – both models have identical RMSE.")
 
-    # ── Chart ─────────────────────────────────────────────────────────────────
     st.markdown("### Actual vs. forecasts")
     try:
         import plotly.graph_objects as go
@@ -331,7 +292,6 @@ def main() -> None:
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        # Download
         download_df = pd.DataFrame({"actual": actual})
         if pred_ma is not None:
             download_df["moving_average"] = pred_ma
@@ -347,7 +307,6 @@ def main() -> None:
     except ImportError:
         st.warning("Install plotly for charts: `pip install plotly`")
 
-    # ── Full metrics table ────────────────────────────────────────────────────
     with st.expander("Full metrics table"):
         rows = []
         if metrics_ma:

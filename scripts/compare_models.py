@@ -1,29 +1,4 @@
-"""
-scripts/compare_models.py
-==========================
-CLI script: back-test Moving Average vs. Linear Regression on a
-held-out period of ENTSO-E day-ahead price data.
-
-The script:
-1. Fetches *N* days of hourly prices.
-2. Splits: train = all but last *H* hours; test = last *H* hours.
-3. Runs both models from the train set.
-4. Aligns predictions to the test timestamps.
-5. Reports MSE, RMSE, and MAE to stdout.
-6. Saves a comparison PNG to ``outputs/``.
-
-Usage
------
-    # Defaults: France, 21 days, 48-hour holdout
-    python scripts/compare_models.py
-
-    # Custom
-    python scripts/compare_models.py --country DE --days 30 --hours 72
-
-Requirements
-------------
-ENTSOE_API_TOKEN must be set in the environment or in a ``.env`` file.
-"""
+"""Back-test moving average vs linear regression on a held-out period."""
 
 from __future__ import annotations
 
@@ -34,7 +9,6 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-# ── Path bootstrap ───────────────────────────────────────────────────────────
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
@@ -52,7 +26,6 @@ from electricity_forecast.config import DEFAULT_COUNTRY, DEFAULT_TIMEZONE
 from electricity_forecast.data import EntsoeDataExplorer
 from electricity_forecast.models import ElectricityForecaster, LinearRegressionForecaster
 
-# ── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s  %(levelname)-8s  %(message)s",
@@ -88,22 +61,7 @@ def run_comparison(
     days_back: int,
     forecast_hours: int,
 ) -> tuple[dict | None, Path | None]:
-    """
-    Fetch data, run both models, compute metrics, and save a comparison plot.
-
-    Parameters
-    ----------
-    country : str
-        Two-letter country code.
-    days_back : int
-        Days of total history to fetch (train + holdout).
-    forecast_hours : int
-        Hours in the holdout test set.
-
-    Returns
-    -------
-    (metrics, plot_path) or (None, None) on failure.
-    """
+    """Fetch data, run both models, compute metrics, and save a comparison plot."""
     token = os.getenv("ENTSOE_API_TOKEN")
     if not token:
         logger.error("ENTSOE_API_TOKEN is not set.")
@@ -111,7 +69,6 @@ def run_comparison(
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    # ── Fetch ─────────────────────────────────────────────────────────────────
     logger.info("Fetching %d days of %s day-ahead prices…", days_back, country)
     explorer = EntsoeDataExplorer(api_token=token)
     end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
@@ -133,17 +90,14 @@ def run_comparison(
         )
         return None, None
 
-    # Ensure tz
     if series.index.tz is None:
         series.index = series.index.tz_localize(DEFAULT_TIMEZONE, ambiguous="infer")
 
-    # ── Split ─────────────────────────────────────────────────────────────────
     train = series.iloc[:-forecast_hours]
     actual = series.iloc[-forecast_hours:]
     actual_index = actual.index
     logger.info("Train: %d pts | Test: %d pts", len(train), len(actual))
 
-    # ── Moving Average ─────────────────────────────────────────────────────────
     pred_ma: pd.Series | None = None
     try:
         ef = ElectricityForecaster(api_token=token)
@@ -154,7 +108,6 @@ def run_comparison(
     except Exception as exc:
         logger.warning("Moving Average error: %s", exc)
 
-    # ── Linear Regression ──────────────────────────────────────────────────────
     pred_lr: pd.Series | None = None
     try:
         lr = LinearRegressionForecaster(lag_hours=(24, 168))
@@ -165,7 +118,6 @@ def run_comparison(
     except Exception as exc:
         logger.warning("Linear Regression error: %s", exc)
 
-    # ── Metrics ────────────────────────────────────────────────────────────────
     metrics: dict = {
         "actual_mean": float(actual.mean()),
         "actual_std": float(actual.std()),
@@ -174,7 +126,6 @@ def run_comparison(
         "linear_regression": _evaluate(actual, pred_lr) if pred_lr is not None else None,
     }
 
-    # ── Plot ───────────────────────────────────────────────────────────────────
     fig, ax = plt.subplots(figsize=(14, 6))
     ax.plot(actual.index, actual.values, label="Actual",
             color="#1a1a1a", linewidth=2, alpha=0.9)

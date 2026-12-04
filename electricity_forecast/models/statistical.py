@@ -1,30 +1,4 @@
-"""
-electricity_forecast.models.statistical
-=========================================
-Statistical baseline forecasting models for electricity time series.
-
-Models
-------
-``ElectricityForecaster``
-    Wraps the ENTSO-E client and exposes three baseline forecast methods:
-
-    * ``"moving_average"`` – weighted recent average + trend extrapolation.
-    * ``"linear"``         – ordinary least-squares trend extrapolation.
-    * ``"exponential"``    – single exponential smoothing.
-    * ``"timegpt"``        – delegates to the Nixtla TimeGPT API if the
-      ``nixtlats`` package and ``TIMEGPT_API_KEY`` env var are present.
-
-    All methods return a ``pd.DataFrame`` with columns
-    ``forecast``, ``upper_bound``, ``lower_bound`` (95 % CI).
-
-Usage
------
->>> from electricity_forecast.models import ElectricityForecaster
->>> fc = ElectricityForecaster()
->>> prices = fc.fetch_day_ahead_prices("FR")   # fetches & caches in self.data
->>> result = fc.simple_forecast(prices, periods=48, method="moving_average")
->>> print(result.head())
-"""
+"""Statistical baseline forecasts."""
 
 from __future__ import annotations
 
@@ -51,18 +25,6 @@ class ElectricityForecaster:
     """
     High-level forecaster that combines ENTSO-E data fetching with
     statistical baseline forecast methods.
-
-    Parameters
-    ----------
-    api_token : str | None
-        ENTSO-E personal API token.  Falls back to the ``ENTSOE_API_TOKEN``
-        environment variable when ``None``.
-
-    Attributes
-    ----------
-    data : dict[str, pd.Series | pd.DataFrame]
-        In-memory cache of fetched series, keyed as ``"<CC>_prices"``
-        or ``"<CC>_load"``.
     """
 
     def __init__(self, api_token: Optional[str] = None) -> None:
@@ -76,9 +38,6 @@ class ElectricityForecaster:
         # Public data cache: keys are "<COUNTRY_CODE>_prices", "<CC>_load", etc.
         self.data: dict[str, Union[pd.Series, pd.DataFrame]] = {}
 
-    # ------------------------------------------------------------------
-    # Data fetching (thin wrappers around EntsoeDataExplorer)
-    # ------------------------------------------------------------------
 
     def fetch_day_ahead_prices(
         self,
@@ -86,21 +45,7 @@ class ElectricityForecaster:
         start: Optional[pd.Timestamp] = None,
         end: Optional[pd.Timestamp] = None,
     ) -> Optional[pd.Series]:
-        """
-        Fetch day-ahead prices and cache the raw series.
-
-        Parameters
-        ----------
-        country_code : str
-            Two-letter area code.
-        start, end : pd.Timestamp | None
-            Query window; defaults to 7 days ago → 8 days ago (one day).
-
-        Returns
-        -------
-        pd.Series | None
-            Raw hourly price series, or ``None`` on failure.
-        """
+        """Fetch day-ahead prices and cache the raw series."""
         if end is None:
             end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
         if start is None:
@@ -123,26 +68,12 @@ class ElectricityForecaster:
         start: Optional[pd.Timestamp] = None,
         end: Optional[pd.Timestamp] = None,
     ) -> Optional[pd.Series]:
-        """
-        Fetch load forecast via the raw ENTSO-E client and cache it.
-
-        Parameters
-        ----------
-        country_code : str
-            Two-letter area code.
-        start, end : pd.Timestamp | None
-            Query window; defaults to last 7 days.
-
-        Returns
-        -------
-        pd.Series | None
-        """
+        """Fetch load forecast via the raw ENTSO-E client and cache it."""
         if end is None:
             end = pd.Timestamp.now(tz=DEFAULT_TIMEZONE) - timedelta(days=1)
         if start is None:
             start = end - timedelta(days=7)
 
-        # Convert timestamps
         from electricity_forecast.data.entsoe_client import _ensure_tz
         start_ts = _ensure_tz(start)
         end_ts = _ensure_tz(end)
@@ -160,9 +91,6 @@ class ElectricityForecaster:
             logger.warning("Failed to fetch load for %s: %s", country_code, exc)
         return None
 
-    # ------------------------------------------------------------------
-    # Forecasting
-    # ------------------------------------------------------------------
 
     def simple_forecast(
         self,
@@ -170,26 +98,7 @@ class ElectricityForecaster:
         periods: int = DEFAULT_FORECAST_PERIODS,
         method: str = "moving_average",
     ) -> Optional[pd.DataFrame]:
-        """
-        Generate a baseline forecast using statistical methods.
-
-        Parameters
-        ----------
-        series : pd.Series | pd.DataFrame
-            Historical data with a ``DatetimeIndex``.  DataFrames are
-            reduced to their first numeric column automatically.
-        periods : int
-            Number of hourly periods to forecast ahead (default: 48).
-        method : str
-            One of ``"moving_average"``, ``"linear"``, ``"exponential"``,
-            or ``"timegpt"`` (requires nixtlats + TIMEGPT_API_KEY).
-
-        Returns
-        -------
-        pd.DataFrame | None
-            DataFrame with ``forecast``, ``upper_bound``, ``lower_bound``
-            columns, or ``None`` if insufficient data.
-        """
+        """Generate a baseline forecast using statistical methods."""
         if method == "timegpt":
             return self._timegpt_forecast(series, periods=periods)
 
@@ -199,9 +108,7 @@ class ElectricityForecaster:
             logger.warning("Not enough data for forecasting (need >= 2 points).")
             return None
 
-        # ----------------------------------------------------------------
         # Compute last_value and trend
-        # ----------------------------------------------------------------
         if method == "moving_average":
             window = min(24, max(2, len(series) // 2))
             last_value = series.iloc[-window:].mean()
@@ -232,9 +139,7 @@ class ElectricityForecaster:
                 "Choose from: 'moving_average', 'linear', 'exponential', 'timegpt'."
             )
 
-        # ----------------------------------------------------------------
         # Build forecast index and values
-        # ----------------------------------------------------------------
         freq = pd.tseries.frequencies.to_offset("h") or pd.tseries.frequencies.to_offset("H")
         last_ts = series.index[-1]
         forecast_index = pd.date_range(
@@ -261,23 +166,9 @@ class ElectricityForecaster:
             "lower_bound": forecast_series - CONFIDENCE_Z_95 * std_dev,
         })
 
-    # ------------------------------------------------------------------
-    # Statistics
-    # ------------------------------------------------------------------
 
     def generate_statistics(self, country_code: str = DEFAULT_COUNTRY) -> dict:
-        """
-        Compute and return descriptive statistics for all cached data.
-
-        Parameters
-        ----------
-        country_code : str
-
-        Returns
-        -------
-        dict
-            Nested dict: ``{data_type: {stat: value}}``.
-        """
+        """Compute and return descriptive statistics for all cached data."""
         stats: dict = {}
 
         for suffix in ("prices", "load"):
@@ -298,24 +189,13 @@ class ElectricityForecaster:
             }
         return stats
 
-    # ------------------------------------------------------------------
-    # TimeGPT integration (optional)
-    # ------------------------------------------------------------------
 
     def _timegpt_forecast(
         self,
         series: Union[pd.Series, pd.DataFrame],
         periods: int = DEFAULT_FORECAST_PERIODS,
     ) -> Optional[pd.DataFrame]:
-        """
-        Delegate forecasting to the Nixtla TimeGPT API.
-
-        Requires:
-        * ``pip install nixtlats``
-        * ``TIMEGPT_API_KEY`` environment variable
-
-        Falls back to ``None`` gracefully when either is unavailable.
-        """
+        """Delegate forecasting to the Nixtla TimeGPT API."""
         series = _to_series(series)
         if series is None or len(series) < 2:
             logger.warning("Not enough data for TimeGPT forecasting.")
@@ -354,18 +234,8 @@ class ElectricityForecaster:
             return None
 
 
-# ---------------------------------------------------------------------------
-# Helper
-# ---------------------------------------------------------------------------
-
-
 def _to_series(data: Union[pd.Series, pd.DataFrame]) -> Optional[pd.Series]:
-    """
-    Normalise *data* to a 1-D numeric ``pd.Series``.
-
-    Returns ``None`` if no numeric column is found or the input type is
-    not supported.
-    """
+    """Normalise *data* to a 1-D numeric ``pd.Series``."""
     if isinstance(data, pd.Series):
         return data
     if isinstance(data, pd.DataFrame):

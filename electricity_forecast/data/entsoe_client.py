@@ -1,34 +1,4 @@
-"""
-electricity_forecast.data.entsoe_client
-========================================
-Production-grade ENTSO-E Transparency Platform API client.
-
-Responsibilities
-----------------
-* Fetch day-ahead electricity prices for any supported European country.
-* Normalise timestamps to ``Europe/Brussels`` (CET/CEST).
-* Retry transient API failures with exponential back-off.
-* Return a structured ``DataStructureInfo`` dataclass rather than raw pandas
-  objects, so callers (dashboard, scripts, tests) share the same contract.
-
-Usage (library)
----------------
->>> from electricity_forecast.data import EntsoeDataExplorer
->>> explorer = EntsoeDataExplorer()          # token read from ENTSOE_API_TOKEN
->>> info = explorer.fetch_day_ahead_prices("FR")
->>> print(info.statistics)
-
-Usage (CLI)
------------
-    python -m electricity_forecast.data.entsoe_client --country FR -v
-
-Environment
------------
-ENTSOE_API_TOKEN
-    Required. Personal API token issued by the ENTSO-E Transparency Platform.
-    Register at https://transparency.entsoe.eu/ and email
-    transparency@entsoe.eu with "Restful API access" in the subject.
-"""
+"""ENTSO-E Transparency Platform API client."""
 
 from __future__ import annotations
 
@@ -54,62 +24,15 @@ from electricity_forecast.config import (
     SUPPORTED_COUNTRIES,
 )
 
-# Load .env at import time so that token is available even when this module
-# is imported before the application bootstrap runs load_dotenv().
+# Load .env at import so the token is available.
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Result dataclass
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class DataStructureInfo:
-    """
-    Immutable result object returned by every ``EntsoeDataExplorer`` fetch.
-
-    Attributes
-    ----------
-    success : bool
-        ``True`` if the API call succeeded and data was returned.
-    country_code : str
-        Upper-cased two-letter country code (e.g. ``"FR"``).
-    start : pd.Timestamp
-        Inclusive start of the requested window (tz-aware, CET).
-    end : pd.Timestamp
-        Inclusive end of the requested window (tz-aware, CET).
-    data_type : str
-        ``"Series"`` or ``"DataFrame"`` describing the raw pandas type.
-    shape : tuple[int, ...]
-        Shape of the underlying data object.
-    index_name : str | None
-        Name attribute of the pandas index.
-    index_dtype : str
-        Class name of the index (e.g. ``"DatetimeIndex"``).
-    value_dtype : str
-        String representation of the column dtype(s).
-    frequency : str | None
-        Inferred pandas frequency string (e.g. ``"h"`` for hourly).
-    first_ts : pd.Timestamp | None
-        First timestamp in the returned series.
-    last_ts : pd.Timestamp | None
-        Last timestamp in the returned series.
-    count : int
-        Total number of data points.
-    head : pd.DataFrame
-        First 10 rows as a DataFrame.
-    tail : pd.DataFrame
-        Last 10 rows as a DataFrame.
-    statistics : dict[str, float]
-        Descriptive statistics: mean, min, max, std, median.
-    raw : pd.Series | pd.DataFrame | None
-        The full raw pandas object, populated only when ``include_raw=True``.
-    error : str | None
-        Human-readable error message when ``success=False``, else ``None``.
-    """
+    """Immutable result object returned by every ``EntsoeDataExplorer`` fetch."""
 
     success: bool
     country_code: str
@@ -131,12 +54,7 @@ class DataStructureInfo:
     error: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
-        """
-        Serialise to a plain dictionary suitable for JSON or logging.
-
-        The ``raw``, ``head``, and ``tail`` fields are excluded because they
-        contain pandas objects that are not JSON-serialisable by default.
-        """
+        """Serialise to a plain dictionary suitable for JSON or logging."""
         return {
             "success": self.success,
             "country_code": self.country_code,
@@ -156,17 +74,8 @@ class DataStructureInfo:
         }
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-
 def _ensure_tz(ts: Union[pd.Timestamp, datetime, str], tz: str = DEFAULT_TIMEZONE) -> pd.Timestamp:
-    """
-    Return *ts* as a timezone-aware ``pd.Timestamp`` in *tz*.
-
-    If *ts* is already tz-aware it is converted; if naive it is localised.
-    """
+    """Return *ts* as a timezone-aware ``pd.Timestamp`` in *tz*."""
     ts = pd.Timestamp(ts)
     return ts.tz_localize(tz) if ts.tz is None else ts.tz_convert(tz)
 
@@ -203,27 +112,8 @@ def _build_error_info(
     )
 
 
-# ---------------------------------------------------------------------------
-# Main client class
-# ---------------------------------------------------------------------------
-
-
 class EntsoeDataExplorer:
-    """
-    Production-grade ENTSO-E API client with retry logic and structured output.
-
-    Parameters
-    ----------
-    api_token : str | None
-        ENTSO-E personal API token. Falls back to the ``ENTSOE_API_TOKEN``
-        environment variable when ``None``.
-    timezone : str
-        Timezone string used to normalise all timestamps (default: CET/CEST).
-    retry_count : int
-        Maximum number of attempts per API call (default: 3).
-    retry_delay : float
-        Initial back-off delay in seconds; doubles on each retry.
-    """
+    """Production-grade ENTSO-E API client with retry logic and structured output."""
 
     def __init__(
         self,
@@ -246,17 +136,9 @@ class EntsoeDataExplorer:
         self._retry_count = retry_count
         self._retry_delay = retry_delay
 
-    # ------------------------------------------------------------------
-    # Retry helper
-    # ------------------------------------------------------------------
 
     def _retry(self, fn):
-        """
-        Execute *fn* with exponential back-off on transient HTTP errors.
-
-        Only 502, 503, 504, and timeout errors trigger a retry; all other
-        exceptions propagate immediately.
-        """
+        """Execute *fn* with exponential back-off on transient HTTP errors."""
         last_exc: Optional[Exception] = None
         for attempt in range(self._retry_count):
             try:
@@ -279,9 +161,6 @@ class EntsoeDataExplorer:
                 raise
         raise last_exc  # type: ignore[misc]  # unreachable but satisfies type checkers
 
-    # ------------------------------------------------------------------
-    # Public fetch methods
-    # ------------------------------------------------------------------
 
     def fetch_day_ahead_prices(
         self,
@@ -290,28 +169,7 @@ class EntsoeDataExplorer:
         end: Optional[Union[datetime, pd.Timestamp, str]] = None,
         include_raw: bool = False,
     ) -> DataStructureInfo:
-        """
-        Fetch day-ahead electricity prices for *country_code*.
-
-        Parameters
-        ----------
-        country_code : str
-            Two-letter area code (e.g. ``"FR"``, ``"DE"``).
-        start : datetime-like | None
-            Start of the query window (inclusive). Defaults to 8 days ago.
-        end : datetime-like | None
-            End of the query window (inclusive). Defaults to 7 days ago.
-            Using "yesterday" avoids requesting data that hasn't been
-            published yet (prices are released ~12:00 CET each day).
-        include_raw : bool
-            When ``True``, the full ``pd.Series`` / ``pd.DataFrame`` is
-            stored in ``DataStructureInfo.raw``.  Required for charting.
-
-        Returns
-        -------
-        DataStructureInfo
-            Structured result; check ``result.success`` before consuming.
-        """
+        """Fetch day-ahead electricity prices for *country_code*."""
         country_code = country_code.upper()
         if country_code not in SUPPORTED_COUNTRIES:
             logger.warning(
@@ -348,9 +206,6 @@ class EntsoeDataExplorer:
 
         return self._inspect(data, country_code, start_ts, end_ts, include_raw=include_raw)
 
-    # ------------------------------------------------------------------
-    # Internal inspection helper
-    # ------------------------------------------------------------------
 
     def _inspect(
         self,
@@ -360,12 +215,7 @@ class EntsoeDataExplorer:
         end_ts: pd.Timestamp,
         include_raw: bool = False,
     ) -> DataStructureInfo:
-        """
-        Convert a raw pandas response into a ``DataStructureInfo``.
-
-        Handles both ``Series`` (most day-ahead price queries) and
-        ``DataFrame`` (some multi-column responses) transparently.
-        """
+        """Convert a raw pandas response into a ``DataStructureInfo``."""
         count = len(data)
 
         if isinstance(data, pd.Series):
@@ -436,25 +286,8 @@ def _compute_stats(series: pd.Series) -> dict[str, float]:
     }
 
 
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
-
-
 def run_cli() -> None:
-    """
-    Command-line interface: fetch prices for a country and print data structure.
-
-    Examples
-    --------
-    .. code-block:: console
-
-        # Fetch France, 7 days ago, 1-day span (defaults)
-        python -m electricity_forecast.data.entsoe_client
-
-        # Fetch Germany, ending 14 days ago, 3-day span, verbose
-        python -m electricity_forecast.data.entsoe_client -c DE --days-ago-end 14 --days-span 3 -v
-    """
+    """Command-line interface: fetch prices for a country and print data structure."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     parser = argparse.ArgumentParser(
