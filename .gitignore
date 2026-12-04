@@ -91,3 +91,6 @@ logs/
 
 # ── Streamlit cache ──────────────────────────────────────────────
 .streamlit/
+
+# Local-only notes
+docs/

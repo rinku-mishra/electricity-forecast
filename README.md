@@ -74,11 +74,6 @@ electricity_forecast/               ← project root
 │   ├── __init__.py
 │   └── test_api.py                 ← Unit + integration tests
 │
-├── docs/
-│   ├── DATA_GUIDE.md               ← ENTSO-E data types & analysis ideas
-│   ├── SETUP_TOKEN.md              ← Detailed token setup instructions
-│   └── TIMEGPT_SETUP.md            ← Optional TimeGPT integration guide
-│
 ├── outputs/                        ← Generated plots (git-ignored)
 │   └── .gitkeep
 │
@@ -127,7 +122,7 @@ cp .env.example .env
 # Open .env and replace the placeholder with your real token
 ```
 
-See [docs/SETUP_TOKEN.md](docs/SETUP_TOKEN.md) for how to obtain a token.
+Get a free token at https://transparency.entsoe.eu (My Account Settings → Web API Security Token).
 
 ### 5. Verify the connection
 
